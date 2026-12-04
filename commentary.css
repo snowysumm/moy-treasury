@@ -1,0 +1,61 @@
+.moy-reading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 16px;
+  color: #554a3c;
+}
+.moy-reading select {
+  width: auto;
+  max-width: 100%;
+}
+.moy-commentary {
+  margin: 14px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid #bca477;
+  border-radius: 9px;
+  background: #fffbef;
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-reading-mode="professional"] .moy-commentary {
+  display: none;
+}
+.moy-commentary h4 {
+  margin: 0 0 8px;
+  color: #695331;
+  letter-spacing: .04em;
+  font-size: .76rem;
+}
+.moy-commentary p {
+  margin: 0;
+  font-size: .94rem;
+}
+.moy-commentary dl {
+  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+.moy-commentary dt {
+  color: #695331;
+  font-size: .8rem;
+  font-weight: 650;
+}
+.moy-commentary dd {
+  margin: 2px 0 0;
+  font-size: .9rem;
+}
+.moy-commentary meter {
+  display: block;
+  width: min(100%, 18rem);
+  height: 14px;
+  margin-top: 8px;
+  accent-color: #856842;
+}
+@media (max-width: 540px) {
+  .moy-commentary dl { grid-template-columns: 1fr; }
+  .moy-commentary { padding: 12px; }
+}

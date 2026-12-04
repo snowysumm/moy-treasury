@@ -1,5 +1,6 @@
 'use strict';
 (() => {
+  const commentary = globalThis.MoyCommentary;
   const base = './data/research/';
   const covered = ['0050', '2330', '6488', '00679B'];
   const read = async path => {
@@ -40,6 +41,15 @@
   const fundamentals = panel('equity', '基本面、技術面與籌碼');
   const lookup = node('button', '查詢上方代號的分析', fundamentals);
   const analysis = node('div', '請輸入代號並查詢。', fundamentals);
+  const researchOverview = [
+    '先確認資料範圍，再解讀數字。',
+    '同一標的有時只取得價格，有時也有財務與法人紀錄。',
+    '可先查交易日期，再從各欄的來源核對口徑。',
+    '名單有代號，並不表示歷史、財報或籌碼資料都齊全。',
+    '像先看圖書館目錄，再確認想讀的冊數是否真的到齊。'
+  ];
+  output.append(commentary.card(researchOverview));
+  analysis.append(commentary.card(researchOverview));
   const guide = panel('library', '產業分類與供應鏈');
   const sectors = [
     ['IC 設計', '設計圖交晶圓代工。觀察新品導入、庫存天數與下游客戶需求。'],
@@ -137,36 +147,39 @@
     '融資餘額': ['當日未償還的融資部位，採來源張數。', '餘額提高可能代表槓桿提高，無法單獨預測價格。'],
     '融券餘額': ['當日未回補的融券部位，採來源張數。', '融券與其他借券機制不同。']
   };
-  function item(parent, title, value, help = definitions[title]) {
+  function item(parent, title, value, context = {}) {
+    const help = definitions[title] ?? context.help;
     const row = node('details', undefined, parent);
     node('summary', title + ' · ' + value, row);
     if (help) node('p', help.join(' '), row);
+    row.append(commentary.card(commentary.metric(title, value, context)));
   }
-  function technical(parent, data, benchmark) {
+  function technical(parent, data, benchmark, stale) {
     const rows = continuous(data), c = rows.map(([, r]) => r[3]);
+    const indicator = (name, value, help) => item(parent, name, value, {stale, help});
     const last = n => c.slice(-n), mean = n => c.length >= n ? average(last(n)) : undefined;
     const returns = c.slice(1).map((v, i) => v / c[i] - 1);
     for (const n of [5, 10, 20, 60, 120, 240]) {
-      item(parent, n + ' 日移動平均線（MA）', fmt(mean(n)), ['最近 n 個交易日收盤價的平均。用來平滑短期波動。', '它會落後價格，且不足 n 筆時留空。']);
+      indicator(n + ' 日移動平均線（MA）', fmt(mean(n)), ['最近 n 個交易日收盤價的平均。用來平滑短期波動。', '它會落後價格，且不足 n 筆時留空。']);
     }
     const moves = c.slice(1).map((v, i) => v - c[i]);
     const up = ema(moves.map(x => Math.max(x, 0)), 14, 1/14).at(-1);
     const down = ema(moves.map(x => Math.max(-x, 0)), 14, 1/14).at(-1);
-    item(parent, '相對強弱指數（RSI）', fmt(up === 0 && down === 0 ? 50 : 100 - 100 / (1 + up / down)));
+    indicator('相對強弱指數（RSI）', fmt(up === 0 && down === 0 ? 50 : 100 - 100 / (1 + up / down)));
     const slow = ema(c, 26), fast = ema(c, 12);
     const macd = slow.map((x, i) => fast[i + 14] - x);
-    item(parent, '指數平滑異同移動平均線（MACD）', fmt(macd.at(-1)) + ' ／訊號 ' + fmt(ema(macd, 9).at(-1)));
+    indicator('指數平滑異同移動平均線（MACD）', fmt(macd.at(-1)) + ' ／訊號 ' + fmt(ema(macd, 9).at(-1)));
     const band = c.length >= 20 ? 2 * deviation(last(20)) : NaN;
-    item(parent, '布林通道', fmt(mean(20) - band) + ' ～ ' + fmt(mean(20) + band));
+    indicator('布林通道', fmt(mean(20) - band) + ' ～ ' + fmt(mean(20) + band));
     const tr = rows.slice(1).map(([, r], i) => Math.max(r[1] - r[2], Math.abs(r[1] - c[i]), Math.abs(r[2] - c[i])));
-    item(parent, '平均真實波幅（ATR）', fmt(ema(tr, 14, 1/14).at(-1)));
+    indicator('平均真實波幅（ATR）', fmt(ema(tr, 14, 1/14).at(-1)));
     const volume = rows.slice(-21).map(([, r]) => r[4]);
-    item(parent, '成交量變化', volume.length === 21 ? pct(volume.at(-1) / average(volume.slice(0, 20)) - 1) : '—');
-    item(parent, '歷史波動率', returns.length >= 20 ? pct(deviation(returns.slice(-20).map(r => Math.log1p(r))) * Math.sqrt(252)) : '—');
-    item(parent, '趨勢', c.length >= 60 ? mean(20) >= mean(60) ? '短期偏強' : '短期偏弱' : '—');
+    indicator('成交量變化', volume.length === 21 ? pct(volume.at(-1) / average(volume.slice(0, 20)) - 1) : '—');
+    indicator('歷史波動率', returns.length >= 20 ? pct(deviation(returns.slice(-20).map(r => Math.log1p(r))) * Math.sqrt(252)) : '—');
+    indicator('趨勢', c.length >= 60 ? mean(20) >= mean(60) ? '短期偏強' : '短期偏弱' : '—');
     const matching = rows.filter(([day]) => benchmark?.get(day)).slice(-21);
     const first = matching[0], end = matching.at(-1);
-    item(parent, '相對強弱', matching.length === 21 ? pct(end[1][3] / first[1][3] - benchmark.get(end[0]) / benchmark.get(first[0])) : '—');
+    indicator('相對強弱', matching.length === 21 ? pct(end[1][3] / first[1][3] - benchmark.get(end[0]) / benchmark.get(first[0])) : '—');
   }
 
   function chart(canvas, rows, total, mode, period) {
@@ -214,14 +227,23 @@
     ctx.fillText(view.at(-1)[0], Math.max(left, width - 75), 291);
   }
 
-  function renderFacts(facts, days) {
+  function isOld(value, days) {
+    const roc = /^(\d{3})(\d{2})(\d{2})$/.exec(value ?? '');
+    const date = roc ? `${Number(roc[1]) + 1911}-${roc[2]}-${roc[3]}` : value;
+    return Date.now() - Date.parse(date) > days * 86400000;
+  }
+  function renderFacts(facts, days, etf) {
     const names = ['月營收', '營收年增率', '每股盈餘', '本益比', '股價淨值比', '毛利率', '營業利益率',
       '股東權益報酬率（ROE）', '負債比率', '存貨', '存貨週轉天數', '融資餘額', '融券餘額'];
     for (const name of names) {
       const source = Object.values(facts).find(group => Object.hasOwn(group.values ?? {}, name));
       const numeric = source?.values[name];
       const value = typeof numeric === 'number' && /率/.test(name) ? pct(numeric / 100) : fmt(numeric);
-      item(analysis, name, value);
+      const daily = source && (source === facts.valuation || source === facts.margin);
+      const ageLimit = daily ? 7 : source && source === facts.revenue ? 62 : 150;
+      const inapplicable = etf && !Number.isFinite(numeric) &&
+        !['融資餘額', '融券餘額'].includes(name);
+      item(analysis, name, value, {inapplicable, stale: isOld(source?.reportDate ?? source?.observedAt, ageLimit)});
       if (source) {
         const line = node('small', [source.period, source.reportDate ? '來源出表 ' + source.reportDate : null,
           '擷取 ' + source.observedAt].filter(Boolean).join(' · ') + ' ', analysis);
@@ -244,7 +266,8 @@
         if (!sign || Math.sign(rows[day]?.[type]) !== sign) break;
         streak++;
       }
-      item(analysis, type, last ? `${last} · ${fmt(value)} 股 · 可驗證連${sign > 0 ? '買' : '賣'} ${streak} 日` : '資料不足');
+      item(analysis, type, last ? `${last} · ${fmt(value)} 股 · 可驗證連${sign > 0 ? '買' : '賣'} ${streak} 日` : '資料不足',
+        {stale: isOld(last, 7)});
     }
   }
   async function search(value) {
@@ -261,6 +284,8 @@
       status.textContent = code ? code + ' 已收錄於報價名單，歷史研究尚未回補。' :
         '請輸入完整代號，或選擇名稱相符的代號。';
       analysis.textContent = status.textContent;
+      output.append(commentary.card(code ? commentary.missing : researchOverview));
+      analysis.append(commentary.card(code ? commentary.missing : researchOverview));
       return;
     }
     input.value = code;
@@ -304,17 +329,38 @@
       canvas.setAttribute('aria-label', '歷史股價、報酬及成交量圖');
       canvas.setAttribute('role', 'img');
       canvas.style.cssText = 'width:100%;height:300px;display:block';
-      const render = () => chart(canvas, options.value === 'raw' ? raw : adjusted, total, options.value, Number(windowSelect.value));
+      let explanation;
+      const render = () => {
+        chart(canvas, options.value === 'raw' ? raw : adjusted, total, options.value, Number(windowSelect.value));
+        const [heading, meaning, know] = {
+          raw: ['先看原始成交價格，再看下方成交量。', '每根 K 線整理開盤、最高、最低和收盤，下方長條是同日成交股數。', '可觀察當天價格範圍與交易是否熱絡。'],
+          adjusted: ['分割調整能把前後不同的交易單位放在一起看。', '已核對的分割會調整歷史價格，成交量仍依原來源口徑。', '可查看校正已知分割後的走勢。'],
+          return: ['價格報酬從這段圖的起點開始比較。', '以首筆可用的價格為基準表示相對變化，未加入股利。', '可看這一段價格相對於起點上升或下跌多少。'],
+          total: ['含息報酬將可核對的現金股利納入。', '用理論上的股息再投入方式比較這段期間的變化。', '可觀察股利對歷史累積報酬的影響。']
+        }[options.value];
+        const count = raw.slice(-Number(windowSelect.value)).length;
+        const notices = [stale ? '資料已過期。' : '', gaps.length ? '部分月份缺資料。' : '',
+          !total ? '目前無法完整計算含息圖。' : ''].join('');
+        const next = commentary.card([heading, `目前圖窗涵蓋 ${count} 筆日線紀錄。${meaning}${notices}`,
+          know, '無法用這張歷史圖推斷下一次成交價；缺漏也不代表價格或成交量為零。',
+          '像看每日最高和最低氣溫，曲線能整理過去變化，無法替代明天的實際觀測。']);
+        if (explanation) explanation.replaceWith(next);
+        else canvas.after(next);
+        explanation = next;
+      };
       options.onchange = windowSelect.onchange = render;
       render();
       node('p', '最新一筆收盤 ' + fmt(raw.at(-1)[1][3]) + ' 元。還原序列只校正已核對分割，未把股利混入股價。', output);
       node('h3', status.textContent, analysis);
-      renderFacts(facts, raw.map(([day]) => day));
-      technical(analysis, adjusted, benchmark ? new Map(splitAdjusted(series(benchmark), benchmark.splits).map(([d, r]) => [d, r[3]])) : null);
+      analysis.append(commentary.card(researchOverview));
+      renderFacts(facts, raw.map(([day]) => day), /^00[0-9]{2,4}[A-Z]?$/.test(code));
+      technical(analysis, adjusted, benchmark ? new Map(splitAdjusted(series(benchmark), benchmark.splits).map(([d, r]) => [d, r[3]])) : null, stale);
     } catch (error) {
       if (id === generation) {
         status.textContent = '資料載入失敗，請稍後重試。';
         analysis.textContent = status.textContent;
+        output.replaceChildren(commentary.card(commentary.missing));
+        analysis.append(commentary.card(commentary.missing));
       }
     }
   }
@@ -325,8 +371,10 @@
   const strategy = panel('strategy', '機器學習研究策略');
   const performance = panel('performance', '模型樣本外績效');
   node('p', '訊號於收盤後形成，以次一交易日收盤作為模擬買價。手續費、最低手續費、交易稅與滑價均由研究程式列入成本。', strategy);
+  strategy.append(commentary.card(commentary.blocks.modelStrategy));
   node('p', '尚無可靠預測', forecast).setAttribute('role', 'status');
   node('p', 'Brier 分數是機率預測的平均平方誤差，越低越好。平均絕對誤差衡量預測報酬與實際報酬的距離。最大回撤比較相鄰評估點的資金高點到低點，可能低估持有期間的損失；夏普比率採零無風險利率。', performance);
+  performance.append(commentary.card(commentary.blocks.modelPerformance));
   read(base + 'model.json').then(model => {
     const stale = Date.now() - Date.parse(model.end) > 30 * 86400000;
     node('p', `模型版本 ${model.version} · ${model.symbol} / 基準 ${model.benchmark} · ${model.start} ～ ${model.end}${stale ? ' · 驗證報告已超過 30 天' : ''}`, forecast);
@@ -334,16 +382,21 @@
     for (const report of model.reports) {
       node('h3', report.horizon + ' 個交易日 · ' + report.status, forecast);
       node('p', report.reason || '沒有足夠的不重疊驗證樣本。', forecast);
-      if (report.historicalScenarios) {
+      if (report.historicalScenarios && Array.isArray(report.historicalScenarios.quantiles)) {
         const {quantiles, n, downsideFrequency} = report.historicalScenarios;
         node('p', `歷史測試 ${n} 筆 · 下跌比例 ${pct(downsideFrequency)} · 第 5 百分位 ${pct(quantiles[0])} · 歷史悲觀／中性／樂觀分位數（10／50／90） ${quantiles.slice(1).map(pct).join(' ／ ')}。這是已發生的樣本，不代表預測。`, forecast);
       }
+      const explanation = commentary.historical(report, stale);
+      forecast.append(commentary.card(explanation.copy, explanation.proportion));
       const split = node('details', undefined, performance);
       node('summary', report.horizon + ' 日 · 驗證起始 ' + report.validationFrom + ' · 測試起始 ' + report.testFrom, split);
       for (const [name, set] of [['驗證', report.validation], ['測試', report.test]]) {
         node('h3', name, split);
-        if (!Object.keys(set).length) node('p', '樣本不足', split);
-        for (const [modelName, score] of Object.entries(set)) {
+        if (!Object.keys(set ?? {}).length) {
+          node('p', '樣本不足', split);
+          split.append(commentary.card(commentary.missing));
+        }
+        for (const [modelName, score] of Object.entries(set ?? {})) {
           const entry = node('details', undefined, split);
           node('summary', modelName + ' · ' + score.n + ' 筆 · 成本後 ' + pct(score.net), entry);
           node('p', 'Brier ' + fmt(score.brier) + ' · 平均絕對誤差 ' + pct(score.mae) +
@@ -351,8 +404,21 @@
             ' · 平均實際超額報酬 ' + pct(score.meanExcess) + ' · 超額報酬誤差 ' + pct(score.excessMae), entry);
           if (score.calibration) node('p', score.calibration.map(([lower, n, p, actual]) =>
             `機率區間 ${pct(lower)} 起、${n} 筆：平均預測 ${pct(p)}，實際上漲 ${pct(actual)}`).join('；'), entry);
+          const result = Number.isFinite(score.net) ? '這段模擬的成本後報酬為 ' + pct(score.net) + '。' :
+            '這段測試未提供成本後報酬。';
+          entry.append(commentary.card([
+            '先在相同測試期間和基準比較。',
+            result + (Number.isFinite(score.brier) ? ' Brier 分數越低，代表這批實驗的機率誤差越小。' : ' 這一列沒有可解讀的機率誤差。') +
+              (stale ? ' 報告已超過 30 天。' : ''),
+            '可比較同種數字，也可以分開看報酬、預估誤差和跌幅。',
+            '報酬高不一定代表機率較準；低誤差也不能證明下一次會獲利。',
+            '像比較兩種通勤路線，速度和遲到機率要分開看。'
+          ]));
         }
       }
     }
-  }).catch(() => node('p', '驗證報告尚未發布或暫時無法載入。', forecast));
+  }).catch(() => {
+    node('p', '驗證報告尚未發布或暫時無法載入。', forecast);
+    forecast.append(commentary.card(commentary.missing));
+  });
 })();

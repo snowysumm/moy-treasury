@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/v0.6-research-engine']
+    branches: [main, 'feature/v0.6.1-moy-commentary']
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check research.js && node --check sw.js
+      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --test tests/test_commentary.cjs
       - name: Test deployable public files
         run: bash scripts/stage_pages.sh site
 
