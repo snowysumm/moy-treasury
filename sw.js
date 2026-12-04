@@ -1,1 +1,21 @@
-const C='moy-treasury-v02';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-180.png']))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('moy-treasury-')&&k!==C).map(k=>caches.delete(k))))));self.addEventListener('fetch',e=>{if(e.request.method==='GET'&&new URL(e.request.url).origin===self.location.origin)e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});
+const CACHE = 'moy-treasury-v03';
+const SHELL = ['./', './index.html', './quotes.js', './manifest.webmanifest',
+  './icon-192.png', './icon-512.png', './icon-180.png'];
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key.startsWith('moy-treasury-') && key !== CACHE)
+      .map(key => caches.delete(key))
+  )));
+});
+self.addEventListener('fetch', event => {
+  if (event.request.method === 'GET' && new URL(event.request.url).origin === self.location.origin) {
+    event.respondWith(fetch(event.request).catch(async error => {
+      const response = await caches.match(event.request);
+      if (response) return response;
+      throw error;
+    }));
+  }
+});
