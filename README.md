@@ -1,6 +1,8 @@
 # moy-treasury
 Moy's Private Investment &amp; Research Office
 
+[V0.6 研究引擎、資料涵蓋與驗證說明](RESEARCH.md)
+
 ## V0.3 官方收盤價
 
 持股頁的「更新持股收盤價與損益」會下載本站的 `data/tw-quotes.json`，
