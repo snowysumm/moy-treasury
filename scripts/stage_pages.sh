@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dest=$1
+mkdir -p "$dest/data/research"
+cp .nojekyll index.html quotes.js research.js sw.js manifest.webmanifest icon-*.png "$dest/"
+cp data/tw-quotes.json "$dest/data/"
+for code in 0050 2330 6488 00679B; do
+  cp "data/research/$code.json" "$dest/data/research/"
+  if [[ -f "data/research/$code-facts.json" ]]; then
+    cp "data/research/$code-facts.json" "$dest/data/research/"
+  fi
+done
+cp data/research/model.json "$dest/data/research/"

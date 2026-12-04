@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/v0.3-taiwan-close']
+    branches: [main, 'feature/v0.6-research-engine']
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
@@ -27,7 +27,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check sw.js
+      - run: node --check quotes.js && node --check research.js && node --check sw.js
+      - name: Test deployable public files
+        run: bash scripts/stage_pages.sh site
 
   snapshot:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -46,9 +48,15 @@ jobs:
         id: refresh
         continue-on-error: true
         run: python scripts/update_quotes.py
+      - name: Refresh available research data
+        id: research
+        continue-on-error: true
+        run: |
+          python -m scripts.research_history
+          python -m scripts.research_facts
       - name: Commit the snapshot if it changed
         run: |
-          git add -- data/tw-quotes.json
+          git add -- data/tw-quotes.json data/research
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update official closing prices'
             git push origin HEAD:main
@@ -57,10 +65,12 @@ jobs:
         id: stage
         if: steps.refresh.outcome == 'success' || github.event_name == 'push'
         run: |
-          mkdir -p site/data
-          cp .nojekyll index.html quotes.js sw.js manifest.webmanifest icon-*.png site/
-          cp data/tw-quotes.json site/data/
-          echo "digest=$(sha256sum site/data/tw-quotes.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          bash scripts/stage_pages.sh site
+          (
+            cd site
+            sha256sum data/tw-quotes.json data/research/*.json > checksums.sha256
+          )
+          echo "digest=$(sha256sum site/checksums.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         if: steps.refresh.outcome == 'success' || github.event_name == 'push'
         with:
@@ -83,15 +93,20 @@ jobs:
       - name: Deploy the artifact from this run
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Check the deployed snapshot
+      - name: Check the deployed prices and research artifacts
         env:
           SITE: ${{ steps.deployment.outputs.page_url }}
           EXPECTED_DIGEST: ${{ needs.snapshot.outputs.digest }}
         run: |
+          mkdir -p verify/data/research
           for attempt in {1..10}; do
-            if curl --fail --silent --show-error "${SITE%/}/data/tw-quotes.json?run=$GITHUB_RUN_ID&attempt=$attempt" -o published.json &&
-              echo "$EXPECTED_DIGEST  published.json" | sha256sum --check; then
-              exit 0
+            query="?run=$GITHUB_RUN_ID&attempt=$attempt"
+            if curl --fail --silent --show-error "${SITE%/}/checksums.sha256$query" -o verify/checksums.sha256 &&
+              echo "$EXPECTED_DIGEST  verify/checksums.sha256" | sha256sum --check; then
+              while read -r digest path; do
+                curl --fail --silent --show-error "${SITE%/}/$path$query" -o "verify/$path" || break
+              done < verify/checksums.sha256
+              if (cd verify && sha256sum --check checksums.sha256); then exit 0; fi
             fi
             sleep 6
           done
