@@ -1,0 +1,45 @@
+name: Complete bounded V0.7 watchlist batches
+on:
+  push:
+    branches: [feature/v0.7-market-history]
+    paths: ['.github/workflows/market-backfill-preview.yml']
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/v0.7-market-history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Continue recent months
+        timeout-minutes: 7
+        continue-on-error: true
+        run: python -m scripts.market_history update --budget 90
+      - name: Continue older months
+        timeout-minutes: 7
+        continue-on-error: true
+        run: python -m scripts.market_history update --budget 90
+      - name: Finish remaining months within the official quota
+        timeout-minutes: 7
+        continue-on-error: true
+        run: python -m scripts.market_history update --budget 75
+      - name: Validate and persist one public data commit
+        run: |
+          python -m scripts.market_history build
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          p=json.load(open('site/data/market/index.json'))
+          print({k:p[k] for k in ('coverage','first','last','rows','bytes','archiveBytes','markets')})
+          print({r['code']:(r['first'],r['last'],r['rows'],r['coveredMonths'],r['targetMonths']) for r in p['records'].values()})
+          PY
+          git add -- data/market-history
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Backfill the remaining selected public stock history'
+            git pull --rebase origin feature/v0.7-market-history
+            git push origin HEAD:feature/v0.7-market-history
+          fi
