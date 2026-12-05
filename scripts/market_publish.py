@@ -62,14 +62,16 @@ def prepare(archive, dest, root, end):
         expected_latest = active_quote.get("tradeDate")
         # A month count alone cannot prove daily completeness. Require a recent official close too.
         current = bool(priced and expected_latest and priced[-1] >= min(end.isoformat(), expected_latest))
-        completed = bool(wanted and wanted <= covered and current)
+        pending = sorted(ym for ym, status in ledger.get(key, {}).items()
+                         if ym in wanted and status.get('pendingFinalSession'))
+        completed = bool(wanted and wanted <= covered and current and not pending)
         records[key] = {"name": active_quote.get("name", item.get("name", code) if item else code),
             "market": market, "code": code, "kind": "ETF" if code.startswith("00") else "stock",
             "active": bool(active_quote), "lifecycle": "current-list" if active_quote else (item.get("lifecycle", "historical-unverified") if item else "historical-unverified"),
             "close": active_quote.get("close"), "quoteDay": expected_latest, "watched": item is not None,
             "hasLegacy": bool(item and item.get("legacy")), "first": priced[0] if priced else None,
             "last": priced[-1] if priced else None, "rows": len(values), "years": sorted(partitions),
-            "coveredMonths": len(wanted & covered), "targetMonths": len(wanted), "complete": completed}
+            "coveredMonths": len(wanted & covered), "targetMonths": len(wanted), "pendingFinalMonths": pending, "complete": completed}
     instruments = [r for r in records.values() if r["active"]]
     def coverage(items):
         return {"total": len(items), "watched": sum(x["watched"] for x in items),
@@ -82,7 +84,7 @@ def prepare(archive, dest, root, end):
         subset = [r for r in records.values() if r["market"] == market and r["watched"]]
         failures = [[key.split(":")[1], ym, value["message"], value["observedAt"]]
                     for key, state in ledger.items() if key.startswith(market + ":")
-                    for ym, value in state.items()]
+                    for ym, value in state.items() if 'message' in value]
         markets[market] = {"pendingMonths": sum(x["targetMonths"] - x["coveredMonths"] for x in subset),
                            "failures": sorted(failures, key=lambda x: x[-1], reverse=True)[:12]}
     actions = {"version": 1, "eventFields": ["market", "code", "effectiveDate", "kind", "cashPerShare",

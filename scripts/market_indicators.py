@@ -8,6 +8,7 @@ from statistics import fmean, pstdev
 from scripts.market_storage import encode, read, replace
 
 WINDOWS = (5, 10, 20, 60, 120, 240)
+NOT_IMPLEMENTED = ["全研究名單的每日財報與籌碼快照", "自訂監測警報", "模型新預測"]
 
 
 def recent(rows):
@@ -103,11 +104,24 @@ def build(root):
     reference = records.get("TWSE:0050")
     reference_rows = recent(scoped_rows(root, reference, events)) if reference else []
     benchmark = {row[0]: row[4] for row in reference_rows}
-    values = {key: {"name": item["name"], "market": item["market"], "complete": item["complete"],
-                    **indicators(scoped_rows(root, item, events), benchmark)}
-              for key, item in records.items() if item["watched"]}
+    values = {}
+    for key, item in records.items():
+        if not item["watched"]:
+            continue
+        metrics = indicators(scoped_rows(root, item, events), benchmark)
+        fields = {"MA" + str(window): value for window, value in metrics["ma"].items()}
+        fields.update({name: metrics[name] for name in ("rsi", "macd", "signal", "band", "atr",
+                                                       "volumeChange", "volatility", "trend", "relative")})
+        quote_day = item.get("quoteDay")
+        as_of = metrics["asOf"]
+        state = ("insufficient" if not as_of else "unknownOfficialDate" if not quote_day
+                 else "awaitingPrices" if as_of < quote_day else "current")
+        values[key] = {"name": item["name"], "market": item["market"], "complete": item["complete"], **metrics,
+                       "monitor": {"state": state, "officialDay": quote_day,
+                                   "available": [name for name, value in fields.items() if value is not None],
+                                   "insufficient": [name for name, value in fields.items() if value is None]}}
     replace(root / "analysis.json", encode({"version": 1, "basis": "price-known-splits", "benchmark": "0050",
-                                          "publishedAt": index["updatedAt"], "records": values}))
+                                          "publishedAt": index["updatedAt"], "notImplemented": NOT_IMPLEMENTED, "records": values}))
     print(f"Technical analysis: {len(values)} research instruments")
 
 

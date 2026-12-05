@@ -202,6 +202,14 @@
   function dailyIndicators(snapshot, record, parent) {
     const item = snapshot?.records?.[record.market + ':' + record.code];
     node('h3', '每日技術指標', parent);
+    if (item?.monitor) {
+      const labels = {current: '已達官方行情日期', awaitingPrices: '官方收盤已公布，日線待補',
+        insufficient: '有效日線不足', unknownOfficialDate: '尚未取得官方行情日期'};
+      node('p', '每日監測 · ' + labels[item.monitor.state] +
+        ' · 官方日期 ' + (item.monitor.officialDay ?? '—') + ' · 可用 ' + item.monitor.available.length +
+        ' 項 · 資料不足 ' + item.monitor.insufficient.length + ' 項', parent);
+    }
+    if (snapshot?.notImplemented?.length) node('p', '每日監測尚未提供：' + snapshot.notImplemented.join('、') + '。', parent);
     if (!item?.asOf) {
       node('p', '尚無可計算的日線區段，或每日指標暫時無法載入。', parent);
       return;
@@ -267,6 +275,7 @@
       if (old) report.textContent += ' · 最新日線距今超過 7 天';
       node('p', (record.complete ? '已達研究回補口徑' : '部分歷史') + ' · 目標月份 ' + record.coveredMonths +
         '／' + record.targetMonths + '。本圖只顯示已下載的交易日；缺漏期間不補價。', result);
+      if (record.pendingFinalMonths?.length) node('p', '待確認封存月份：' + record.pendingFinalMonths.join('、'), result);
       if (!record.active) node('p', '此市場身份只見於歷史日報；尚未核對轉板或下市狀態。', result);
       const source = node('a', record.market + ' 官方個股月日線', result);
       source.href = index.sources[record.market];

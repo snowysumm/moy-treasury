@@ -36,7 +36,41 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --test tests/test_commentary.cjs
       - name: Test deployable public files
-        run: time -p bash scripts/stage_pages.sh site
+        run: |
+          time -p bash scripts/stage_pages.sh site
+          bash scripts/market_checksums.sh site
+          (cd site && sha256sum --check checksums.sha256)
+          probe=$(mktemp -d)
+          shard=$(awk '/[.]json[.]gz$/ {print $2; exit}' site/checksums.sha256)
+          mkdir -p "$probe/$(dirname "$shard")"
+          cp "site/$shard" "$probe/$shard"
+          grep -F "  $shard" site/checksums.sha256 > "$probe/checksums.sha256"
+          printf X >> "$probe/$shard"
+          if (cd "$probe" && sha256sum --check checksums.sha256); then
+            echo 'Corrupted shard passed checksum verification' >&2
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('site/data/market')
+          history = json.loads((root / 'index.json').read_text())
+          analysis = json.loads((root / 'analysis.json').read_text())
+          watchlist = json.loads(Path('data/research-watchlist.json').read_text())['instruments']
+          expected = {r['market'] + ':' + r['code'] for r in watchlist}
+          assert expected == set(analysis['records'])
+          base = {'MA5', 'MA20', 'rsi', 'macd', 'atr'}
+          validated = 0
+          for key, record in analysis['records'].items():
+              monitor = record['monitor']
+              has_base = base.issubset(monitor['available'])
+              if history['records'][key]['complete']:
+                  assert has_base, (key, monitor)
+              validated += has_base
+              print(key, record['asOf'], monitor['state'], 'baseline', has_base, 'insufficient', monitor['insufficient'])
+          assert analysis['notImplemented']
+          print(f'Research coverage: {validated}/{len(expected)} instruments with all base indicators')
+          PY
 
   browser:
     if: github.event_name == 'pull_request'
@@ -76,12 +110,6 @@ jobs:
         id: refresh
         continue-on-error: true
         run: python scripts/update_quotes.py
-      - name: Refresh available research data
-        id: research
-        continue-on-error: true
-        run: |
-          python -m scripts.research_history
-          python -m scripts.research_facts
       - name: Incrementally collect selected stock histories
         continue-on-error: true
         timeout-minutes: 8
@@ -93,6 +121,9 @@ jobs:
           args=(--budget "$RESEARCH_BUDGET")
           if [[ -n "$RESEARCH_CODE" ]]; then args+=(--code "$RESEARCH_CODE"); fi
           python -m scripts.market_history update "${args[@]}"
+      - name: Refresh available public fundamentals
+        continue-on-error: true
+        run: python -m scripts.research_facts
       - name: Commit the snapshot if it changed
         run: |
           git add -- data/tw-quotes.json data/research data/market-history
@@ -105,10 +136,7 @@ jobs:
         if: steps.refresh.outcome == 'success' || github.event_name == 'push'
         run: |
           bash scripts/stage_pages.sh site
-          (
-            cd site
-            sha256sum data/tw-quotes.json data/research/*.json data/market/index.json data/market/actions.json data/market/analysis.json > checksums.sha256
-          )
+          bash scripts/market_checksums.sh site
           echo "digest=$(sha256sum site/checksums.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         if: steps.refresh.outcome == 'success' || github.event_name == 'push'
@@ -140,12 +168,13 @@ jobs:
           mkdir -p verify/data/research verify/data/market
           for attempt in {1..10}; do
             query="?run=$GITHUB_RUN_ID&attempt=$attempt"
-            if curl --fail --silent --show-error "${SITE%/}/checksums.sha256$query" -o verify/checksums.sha256 &&
+            if curl --fail --silent --show-error --max-time 15 "${SITE%/}/checksums.sha256$query" -o verify/checksums.sha256 &&
               echo "$EXPECTED_DIGEST  verify/checksums.sha256" | sha256sum --check; then
               while read -r digest path; do
-                curl --fail --silent --show-error "${SITE%/}/$path$query" -o "verify/$path" || break
+                mkdir -p "$(dirname "verify/$path")"
+                curl --fail --silent --show-error --max-time 15 "${SITE%/}/$path$query" -o "verify/$path" || break
               done < verify/checksums.sha256
-              if (cd verify && sha256sum --check checksums.sha256); then exit 0; fi
+              if (cd verify && sha256sum --check checksums.sha256 && find data/market -type f -name '*.json.gz' -print0 | xargs -0 -r gzip -t); then exit 0; fi
             fi
             sleep 6
           done
