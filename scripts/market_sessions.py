@@ -48,8 +48,9 @@ def dated_report(market, day, fetch):
     payload = fetch(url + "?" + urlencode({**params, "date": formatted, "response": "json"}))
     if not isinstance(payload, dict) or not date_is(payload, day):
         return None
-    tables = payload.get("tables", [])
-    for table in tables if isinstance(tables, list) else []:
+    tables = payload.get("tables")
+    tables = [table for table in tables if isinstance(table, dict)] if isinstance(tables, list) else []
+    for table in tables:
         fields = table.get("fields", [])
         recognizable = any("代號" in field for field in fields) and any("收盤" in field for field in fields)
         if recognizable and len(table.get("data") or []) >= 100:
@@ -81,16 +82,14 @@ def confirm_final(market, month, official_day, observed, fetch):
 
 
 def should_refresh(group, status, month, end, official_day, slot):
-    last = max(group.get("rows", {}), default="")
     ym = month.isoformat()[:7]
     if month == end.replace(day=1):
-        if official_day and official_day[:7] == ym and last >= official_day and (end.weekday() >= 5 or last >= end.isoformat()):
+        latest_price = max((day for day, row in group.get("rows", {}).items() if row[3] is not None), default="")
+        if official_day and official_day[:7] == ym and latest_price >= official_day and (end.weekday() >= 5 or latest_price >= end.isoformat()):
             return False
     elif group.get("closed") and (
         group.get("verifiedFinalSession") or month_end(month) < end.replace(day=1) - timedelta(days=40)
     ):
         # Grandfather deep archived history; verify the current rollover even if an old flag says closed.
-        return False
-    if group and month < end.replace(day=1) and last >= last_weekday(month).isoformat() and official_day and official_day[:7] > ym and group.get("verifiedFinalSession"):
         return False
     return status.get("slot") != slot or status.get("officialDay") != official_day

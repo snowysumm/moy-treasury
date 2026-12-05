@@ -213,3 +213,18 @@ class MarketHistoryTests(unittest.TestCase):
             return {"date": "20261127", "tables": [{"fields": ["證券代號", "收盤價"], "data": [["0050", "10"]] * 100}]}
 
         self.assertEqual(confirm_final("TWSE", month, "2026-12-01", observed, official), "2026-11-27")
+
+    def test_row_without_close_cannot_skip_later_publication(self):
+        self.config({"market": "TWSE", "code": "0050", "listedOn": "2026-12-01"})
+        am = datetime(2026, 12, 4, 8, 23, tzinfo=TAIPEI)
+        path = self.archive / "TWSE/0050/2026-12.json.gz"
+
+        def missing(url):
+            payload = self.twse_month(url, [3, 4])
+            payload["data"][-1][6] = "--"
+            return payload
+
+        self.run_batch(fetch=missing, now=am)
+        self.assertIsNone(read(path)["rows"]["2026-12-04"][3])
+        self.run_batch(fetch=lambda url: self.twse_month(url, [3, 4]), now=am.replace(hour=19))
+        self.assertEqual(read(path)["rows"]["2026-12-04"][3], 10)
