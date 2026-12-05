@@ -111,8 +111,15 @@ def update(archive, root, end, budget, fetch=get, now=None, only=None):
         raise ValueError("symbol is not on the research watchlist")
     ledger_file = archive / "status.json"
     ledger = read(ledger_file, {})
+    cooldowns = ledger.setdefault("_marketCooldowns", {})
     blocked = set()
     for market in HISTORY:
+        if cooldowns.get(market, "") > now.isoformat():
+            print(f"{market}: cooling down until {cooldowns[market]}", flush=True)
+            continue
+        if market in cooldowns:
+            del cooldowns[market]
+            replace(ledger_file, encode(ledger))
         queue = []
         for (venue, code), item in watch.items():
             if venue != market or item.get("legacy") or (only and code != only):
@@ -153,6 +160,7 @@ def update(archive, root, end, budget, fetch=get, now=None, only=None):
                              "message": str(error)[:160]}
                 print(f"{market} {code} {ym}: {error}", flush=True)
                 if restricted:
+                    cooldowns[market] = (now + timedelta(hours=12)).isoformat()
                     blocked.add(market)
                     break
             finally:

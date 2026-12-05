@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from scripts.market_history import encode, prepare, update, replace, selection, read
@@ -76,6 +77,20 @@ class MarketHistoryTests(unittest.TestCase):
         after = prepare(self.archive, self.dest, self.root, self.end)
         self.assertTrue(after["markets"]["TWSE"]["failures"])
         self.assertFalse(after["markets"]["TPEx"]["failures"])
+
+    def test_rate_limit_cools_down_one_exchange_across_batches(self):
+        calls = []
+
+        def restrict(url):
+            calls.append(url)
+            if "twse.com" in url:
+                raise HTTPError(url, 429, "rate limited", None, None)
+            return self.official(url)
+
+        self.run_batch(2, restrict)
+        self.run_batch(2, restrict, now=self.now + timedelta(hours=1))
+        self.assertEqual(sum("twse.com" in url for url in calls), 1)
+        self.assertEqual(sum("tpex.org" in url for url in calls), 1)
 
     def test_missing_fields_cannot_replace_priced_session(self):
         self.run_batch()

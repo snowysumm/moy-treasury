@@ -28,6 +28,12 @@ jobs:
         timeout-minutes: 7
         continue-on-error: true
         run: python -m scripts.market_history update --budget 75
+      - name: Back up validated public-cache inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-public-market-cache
+          path: data/market-history/
+          retention-days: 2
       - name: Validate and persist one public data commit
         run: |
           python -m scripts.market_history build
@@ -39,7 +45,9 @@ jobs:
           PY
           git add -- data/market-history
           if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Backfill the remaining selected public stock history'
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Backfill the remaining selected public stock history'
             git pull --rebase origin feature/v0.7-market-history
             git push origin HEAD:feature/v0.7-market-history
           fi
