@@ -4,12 +4,19 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/v0.6.1-moy-commentary']
+    branches: [main, 'feature/v0.7-market-history']
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
     - cron: '23 0 * * 1-6'
   workflow_dispatch:
+    inputs:
+      research_budget:
+        description: 'Monthly requests per exchange (1–180); default 12'
+        default: '12'
+      research_code:
+        description: 'Optional exact code from the research watchlist'
+        default: ''
 
 permissions:
   contents: read
@@ -27,9 +34,30 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --test tests/test_commentary.cjs
+      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --test tests/test_commentary.cjs
       - name: Test deployable public files
-        run: bash scripts/stage_pages.sh site
+        run: time -p bash scripts/stage_pages.sh site
+
+  browser:
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Test desktop, mobile, data loading and offline
+        run: |
+          bash scripts/stage_pages.sh site
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=localhost
+          TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" node tests/market_browser.cjs
 
   snapshot:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -54,9 +82,20 @@ jobs:
         run: |
           python -m scripts.research_history
           python -m scripts.research_facts
+      - name: Incrementally collect selected stock histories
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          RESEARCH_BUDGET: ${{ inputs.research_budget || '12' }}
+          RESEARCH_CODE: ${{ inputs.research_code || '' }}
+        run: |
+          mkdir -p data/market-history
+          args=(--budget "$RESEARCH_BUDGET")
+          if [[ -n "$RESEARCH_CODE" ]]; then args+=(--code "$RESEARCH_CODE"); fi
+          python -m scripts.market_history update "${args[@]}"
       - name: Commit the snapshot if it changed
         run: |
-          git add -- data/tw-quotes.json data/research
+          git add -- data/tw-quotes.json data/research data/market-history
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update official closing prices'
             git push origin HEAD:main
@@ -68,7 +107,7 @@ jobs:
           bash scripts/stage_pages.sh site
           (
             cd site
-            sha256sum data/tw-quotes.json data/research/*.json > checksums.sha256
+            sha256sum data/tw-quotes.json data/research/*.json data/market/index.json data/market/actions.json > checksums.sha256
           )
           echo "digest=$(sha256sum site/checksums.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
@@ -98,7 +137,7 @@ jobs:
           SITE: ${{ steps.deployment.outputs.page_url }}
           EXPECTED_DIGEST: ${{ needs.snapshot.outputs.digest }}
         run: |
-          mkdir -p verify/data/research
+          mkdir -p verify/data/research verify/data/market
           for attempt in {1..10}; do
             query="?run=$GITHUB_RUN_ID&attempt=$attempt"
             if curl --fail --silent --show-error "${SITE%/}/checksums.sha256$query" -o verify/checksums.sha256 &&

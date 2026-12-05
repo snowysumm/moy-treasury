@@ -229,7 +229,7 @@ def prepare(archive, dest, root, end):
                 "events": [{"market": "TWSE", "code": "0050", "effectiveDate": "2025-06-18", "kind": "split",
                     "shareRatio": 4, "source": SPLIT_SOURCE}]}
     index = {"version": 1, "from": five_years_before(end).isoformat(), "through": end.isoformat(), "sources": HISTORY,
-             "markets": markets, "coverage": counts, "records": records,
+             "markets": markets, "coverage": counts, "records": {key: r for key, r in records.items() if r["watched"]},
              "first": min((r["first"] for r in records.values() if r["first"]), default=None),
              "last": max((r["last"] for r in records.values() if r["last"]), default=None),
              "rows": total_rows, "bytes": total_bytes,

@@ -1,0 +1,11 @@
+.market-db form { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.market-db form label { flex: 1 1 12rem; }
+.market-db .history-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-block: 12px; }
+.market-db .history-controls label { flex: 1 1 8rem; }
+.market-db input[type=checkbox] { width: auto; }
+.market-db canvas { display: block; width: 100%; height: 244px; }
+.market-db .history-plots { min-width: 0; }
+.market-db .market-table { overflow-x: auto; }
+.market-db .market-table table { width: 100%; border-collapse: collapse; }
+.market-db .market-table th, .market-db .market-table td { padding: 6px; text-align: start; }
+.market-db h3 { margin-block: 14px 6px; }
