@@ -136,8 +136,13 @@ def update(archive, root, end, budget, fetch=get, now=None, only=None):
                 rows = {d: r for d, r in rows.items() if d <= end.isoformat()}
                 if not rows:
                     raise ValueError("no official trading rows for this month")
-                if old.get("rows", {}).keys() - rows.keys():
-                    raise ValueError("response lost previously validated sessions")
+                previous = old.get("rows", {})
+                if previous.keys() - rows.keys() or any(
+                    before is not None and after is None
+                    for day, quote in previous.items()
+                    for before, after in zip(quote, rows[day])
+                ):
+                    raise ValueError("response lost previously validated sessions or fields")
                 group = {"closed": month < end.replace(day=1), "checkedThrough": end.isoformat(), "rows": rows}
                 replace(path, gzip.compress(encode(group), compresslevel=6, mtime=0))
                 state.pop(ym, None)
@@ -184,8 +189,14 @@ def prepare(archive, dest, root, end):
         partitions = defaultdict(list)
         priced = []
         for day, quote in sorted(values.items()):
-            if len(quote) != 5 or any(x is not None and (type(x) not in (int, float) or not 0 <= x < float("inf")) for x in quote):
-                raise ValueError("archive quote validation failed")
+            if len(quote) != 5:
+                raise ValueError("archive quote has incorrect width")
+            o, h, l, c, volume = quote
+            prices = (o, h, l, c)
+            if (any(x is not None and (type(x) not in (int, float) or not 0 < x < float("inf")) for x in prices)
+                    or (volume is not None and (type(volume) is not int or volume < 0))
+                    or (None not in prices and not l <= min(o, c) <= max(o, c) <= h)):
+                raise ValueError("archive OHLCV validation failed")
             partitions[day[:4]].append([day, *quote])
             if quote[3] is not None:
                 priced.append(day)

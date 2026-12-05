@@ -77,6 +77,20 @@ class MarketHistoryTests(unittest.TestCase):
         self.assertTrue(after["markets"]["TWSE"]["failures"])
         self.assertFalse(after["markets"]["TPEx"]["failures"])
 
+    def test_missing_fields_cannot_replace_priced_session(self):
+        self.run_batch()
+        p = self.archive / "TWSE/0050/2026-12.json.gz"
+        before = p.read_bytes()
+
+        def blank_close(url):
+            response = self.official(url)
+            if "twse.com" in url:
+                response["data"][0][6] = "--"
+            return response
+
+        self.run_batch(1, blank_close, self.end + timedelta(days=1), self.now + timedelta(days=1))
+        self.assertEqual(p.read_bytes(), before)
+
     def test_truncation_and_duplicate_config(self):
         self.run_batch()
         p = self.archive / "TWSE/0050/2026-12.json.gz"
