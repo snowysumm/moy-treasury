@@ -1,0 +1,37 @@
+name: V0.7 seed collection
+on:
+  push:
+    branches: [feature/v0.7-market-history]
+    paths:
+      - 'scripts/market_history.py'
+      - '.github/workflows/market-seed.yml'
+permissions:
+  contents: write
+concurrency:
+  group: market-history-seed
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/v0.7-market-history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m scripts.market_history update --start 2026-11-23 --end 2026-12-04 --budget 10
+          python -m scripts.market_history build --end 2026-12-04
+      - name: Record public collection evidence
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          p=json.load(open('site/data/market/index.json'))
+          print({k:p[k] for k in ('coverage','first','last','archiveRows','rows','bytes','archiveBytes','markets')})
+          PY
+          git add -- data/market-archive
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Archive first public V0.7 exchange sessions'
+            git push origin HEAD:feature/v0.7-market-history
+          fi
