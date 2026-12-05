@@ -11,7 +11,9 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
   const url = new URL(req.url, 'https://127.0.0.1');
   const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, {'content-type': mime.get(path.extname(file)) ?? 'application/octet-stream'});
+  const headers = {'content-type': mime.get(path.extname(file)) ?? 'application/octet-stream'};
+  if (file.endsWith('/2023.json.gz')) headers['content-encoding'] = 'gzip';
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
 });
 

@@ -30,9 +30,12 @@
   }
   async function unpack(url) {
     const response = await fetch(url);
-    if (!response.ok || !response.body) throw Error('歷史分檔暫時無法載入');
+    if (!response.ok) throw Error('歷史分檔暫時無法載入');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // Some hosts apply Content-Encoding and fetch has already decoded the response.
+    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(bytes));
     if (!globalThis.DecompressionStream) throw Error('此瀏覽器無法解壓縮歷史分檔');
-    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
   }
   let indexRequest, actionsRequest;
   const getIndex = () => (indexRequest ??= Promise.all([
@@ -296,7 +299,7 @@
     if (!/^(?:(?:TWSE|TPEX):)?[0-9]{4,6}[A-Z]?$/.test(text)) return;
     lookupTimer = setTimeout(async () => {
       const index = await getIndex();
-      if (index && getRecord(index, text)) {
+      if (index && input.value.normalize('NFKC').trim().toUpperCase() === text && getRecord(index, text)) {
         search.value = text;
         choose();
       }
