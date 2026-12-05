@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "instruments": [
+    {
+      "market": "TWSE",
+      "code": "0050",
+      "legacy": true
+    },
+    {
+      "market": "TWSE",
+      "code": "2330",
+      "legacy": true
+    },
+    {
+      "market": "TPEx",
+      "code": "6488",
+      "legacy": true
+    },
+    {
+      "market": "TPEx",
+      "code": "00679B",
+      "legacy": true
+    },
+    {
+      "market": "TWSE",
+      "code": "3034",
+      "legacy": false
+    },
+    {
+      "market": "TWSE",
+      "code": "2454",
+      "legacy": false
+    },
+    {
+      "market": "TWSE",
+      "code": "3481",
+      "legacy": false
+    },
+    {
+      "market": "TWSE",
+      "code": "2409",
+      "legacy": false
+    },
+    {
+      "market": "TWSE",
+      "code": "3711",
+      "legacy": false
+    },
+    {
+      "market": "TWSE",
+      "code": "8150",
+      "legacy": false
+    }
+  ]
+}

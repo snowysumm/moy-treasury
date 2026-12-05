@@ -12,7 +12,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,17 +21,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          python -m scripts.market_history update --start 2026-11-23 --end 2026-12-04 --budget 10
-          python -m scripts.market_history build --end 2026-12-04
+          python -m scripts.market_history update --budget 120
+          python -m scripts.market_history build
       - name: Record public collection evidence
         run: |
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           p=json.load(open('site/data/market/index.json'))
-          print({k:p[k] for k in ('coverage','first','last','archiveRows','rows','bytes','archiveBytes','markets')})
+          print({k:p[k] for k in ('coverage','first','last','rows','bytes','archiveBytes','markets')})
           PY
-          git add -- data/market-archive
+          git add -- data/market-history
           if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Archive first public V0.7 exchange sessions'
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Archive initial V0.7 research watchlist batches'
             git push origin HEAD:feature/v0.7-market-history
           fi
