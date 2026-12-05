@@ -13,3 +13,5 @@ done
 cp data/research/model.json "$dest/data/research/"
 
 python -m scripts.market_history build --dest "$dest/data/market"
+
+python -m scripts.market_indicators "$dest/data/market"

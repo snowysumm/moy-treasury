@@ -58,6 +58,11 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await page.waitForFunction(() => document.querySelector('[data-market-history=equity]').textContent.includes('綠色 0050'));
       await book.getByLabel('報酬口徑').selectOption('total');
       await book.getByRole('heading', {name:'含息報酬', exact:true}).waitFor();
+      await book.getByLabel('股票或 ETF 代號').fill('3034');
+      await book.getByRole('button', {name:'查詢歷史行情'}).click();
+      await book.getByRole('heading', {name:'每日技術指標'}).waitFor();
+      await book.locator('summary').filter({hasText: /^240 日移動平均線/}).click();
+      assert.match(await book.locator('details[open] .moy-commentary').last().innerText(), /平均收盤價/);
       const only = Object.keys(quotes.markets.TWSE.securities).find(code => !budget.records['TWSE:' + code]);
       await book.getByLabel('股票或 ETF 代號').fill(only);
       await book.getByRole('button', {name:'查詢歷史行情'}).click();

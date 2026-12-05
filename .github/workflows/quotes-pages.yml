@@ -8,7 +8,7 @@ on:
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
-    - cron: '23 0 * * 1-6'
+    - cron: '23 0 * * *'
   workflow_dispatch:
     inputs:
       research_budget:
@@ -107,7 +107,7 @@ jobs:
           bash scripts/stage_pages.sh site
           (
             cd site
-            sha256sum data/tw-quotes.json data/research/*.json data/market/index.json data/market/actions.json > checksums.sha256
+            sha256sum data/tw-quotes.json data/research/*.json data/market/index.json data/market/actions.json data/market/analysis.json > checksums.sha256
           )
           echo "digest=$(sha256sum site/checksums.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3

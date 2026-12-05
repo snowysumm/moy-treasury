@@ -37,7 +37,7 @@
     if (!globalThis.DecompressionStream) throw Error('此瀏覽器無法解壓縮歷史分檔');
     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
   }
-  let indexRequest, actionsRequest;
+  let indexRequest, actionsRequest, analysisRequest;
   const getIndex = () => (indexRequest ??= Promise.all([
     json(folder + 'index.json'),
     json('./data/tw-quotes.json').catch(() => null)
@@ -56,6 +56,7 @@
     return null;
   }));
   const getActions = () => (actionsRequest ??= json(folder + 'actions.json').catch(() => null));
+  const getAnalysis = () => (analysisRequest ??= json(folder + 'analysis.json').catch(() => null));
   const library = panel('library', '藏書閣・資料庫總覽');
   const research = panel('equity', '上市與上櫃歷史行情');
   const form = node('form', null, research);
@@ -198,6 +199,36 @@
     observers = [];
     result.replaceChildren();
   }
+  function dailyIndicators(snapshot, record, parent) {
+    const item = snapshot?.records?.[record.market + ':' + record.code];
+    node('h3', '每日技術指標', parent);
+    if (!item?.asOf) {
+      node('p', '尚無可計算的日線區段，或每日指標暫時無法載入。', parent);
+      return;
+    }
+    const old = Date.now() - Date.parse(item.asOf) > 7 * 86400000;
+    node('p', '交易日期 ' + item.asOf + ' · 產出時間 ' + snapshot.publishedAt +
+      ' · ' + item.observations + ' 筆近期日線' + (old ? ' · 與今日相距超過 7 天' : '') +
+      (item.complete ? '' : ' · 歷史仍有缺漏'), parent);
+    node('p', '以已核對分割校正的價格計算，不含現金股利。指數平滑以最近 300 筆有效區段為上限。缺價或資料間隔超過 16 天時重新起算。', parent);
+    const rows = [
+      ...Object.entries(item.ma).map(([n, value]) => [n + ' 日移動平均線（MA）', num(value), '近 n 日平均收盤價。']),
+      ['相對強弱指數（RSI）', num(item.rsi), '14 日 Wilder 平滑；100 × 平均漲幅 ÷（平均漲幅＋平均跌幅）。'],
+      ['指數平滑異同移動平均線（MACD）', num(item.macd) + ' ／ 訊號 ' + num(item.signal), '12 日 EMA 減 26 日 EMA；訊號線為差值的 9 日 EMA。'],
+      ['布林通道', item.band?.map(num).join(' ～ ') ?? '—', '20 日均價上下各兩個標準差。'],
+      ['平均真實波幅（ATR）', num(item.atr), '高低差與高低各自到昨收之差的最大值，取 14 日 Wilder 平滑。'],
+      ['成交量變化', pct(item.volumeChange), '最新量 ÷ 前 20 日均量 − 1。'],
+      ['歷史波動率', pct(item.volatility), '20 日對數報酬母體標準差乘上 √252。'],
+      ['趨勢', item.trend ?? '—', '比較 20 日和 60 日均價。'],
+      ['相對強弱', pct(item.relative), '個股減 0050 的近 20 個共同交易區間價格報酬。須有同期末日。']
+    ];
+    for (const [name, value, formula] of rows) {
+      const detail = node('details', null, parent);
+      node('summary', name + ' · ' + value, detail);
+      node('p', formula, detail);
+      if (globalThis.MoyCommentary) explain(detail, MoyCommentary.metric(name, value, {stale: old}));
+    }
+  }
   function getRecord(index, text) {
     const query = text.normalize('NFKC').trim().toUpperCase();
     if (index.records[query.replace(/^TPEX:/, 'TPEx:')]) return index.records[query.replace(/^TPEX:/, 'TPEx:')];
@@ -226,8 +257,8 @@
     const start = datesThrough(end, Number(period.value));
     const benchmark = index.records['TWSE:0050'];
     try {
-      const [raw, baseline, actions] = await Promise.all([series(record, start, end),
-        compare.checked ? series(benchmark, start, end) : [], getActions()]);
+      const [raw, baseline, actions, daily] = await Promise.all([series(record, start, end),
+        compare.checked ? series(benchmark, start, end) : [], getActions(), getAnalysis()]);
       if (token !== generation) return;
       if (!raw.length) { report.textContent = identity + ' · 區間沒有日線。'; return; }
       const segment = raw.filter(row => Number.isFinite(row[4]));
@@ -285,6 +316,7 @@
       explain(result, ['同期比較先對齊起訖交易日。', '價格報酬看股價變化，含息報酬才把可核對的現金股利算入。',
         '若兩條線都有值，可以比較同期間的帳面變化。', '報酬未反映交易成本，缺漏的公司行動也會限制解讀，不能作為買賣建議。',
         '像比較兩趟通勤，都從同一起點計時；若一趟漏記一段，就省略該項比較。']);
+      dailyIndicators(daily, record, result);
     } catch (error) {
       if (token === generation) report.textContent = identity + ' · ' + error.message;
     }
