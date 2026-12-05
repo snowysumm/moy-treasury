@@ -1,0 +1,86 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const https = require('node:https');
+const path = require('node:path');
+
+const mime = new Map([['.html','text/html'], ['.css','text/css'], ['.js','text/javascript'],
+  ['.json','application/json'], ['.gz','application/gzip']]);
+const root = path.resolve('site');
+const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), cert: fs.readFileSync(process.env.TEST_CERT)}, (req, res) => {
+  const url = new URL(req.url, 'https://127.0.0.1');
+  const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+  const headers = {'content-type': mime.get(path.extname(file)) ?? 'application/octet-stream'};
+  if (file.endsWith('/2023.json.gz')) headers['content-encoding'] = 'gzip';
+  res.writeHead(200, headers);
+  fs.createReadStream(file).pipe(res);
+});
+
+(async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch({args:['--ignore-certificate-errors']});
+  try {
+    const budget = JSON.parse(fs.readFileSync('site/data/market/index.json'));
+    const quotes = JSON.parse(fs.readFileSync('site/data/tw-quotes.json'));
+    for (const width of [1280, 390]) {
+      const ctx = await browser.newContext({viewport: {width, height: 820}, isMobile: width < 500, hasTouch: width < 500});
+      const page = await ctx.newPage();
+      const errors = [], downloads = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('request', request => { if (request.url().endsWith('.json.gz')) downloads.push(request.url()); });
+      const key = 'moy-treasury-v1';
+      const privateFixture = {version: 1, accounts: {
+        existing: {cash: 1234, positions: [], trades: [], research: []},
+        future: {cash: 0, positions: [], trades: [], research: []},
+        paper: {cash: 3000, positions: [], trades: [], research: []}
+      }};
+      await page.addInitScript(([key, value]) => {
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(value));
+      }, [key, privateFixture]);
+      await page.goto('https://127.0.0.1:' + server.address().port);
+      assert.equal(await page.locator('#dashboard button').count(), 9);
+      assert.equal(downloads.length, 0, 'loading the dashboard must not fetch shards');
+      await page.locator('#dashboard [data-go=library]').click();
+      await page.getByRole('heading', {name:'藏書閣・資料庫總覽'}).waitFor();
+      await page.locator('[data-market-history=library] table').waitFor();
+      assert.match(await page.locator('[data-market-history=library]').innerText(), /重點研究 10 檔/);
+      await page.locator('#dashboard [data-go=equity]').click();
+      const book = page.locator('[data-market-history=equity]');
+      await book.getByLabel('股票或 ETF 代號').fill('００５０');
+      await book.getByRole('img', {name:'開高低收及成交量圖'}).waitFor();
+      assert.ok(downloads.length > 0 && downloads.length <= 2, 'one-month view must request at most two yearly shards');
+      await book.getByLabel('期間').selectOption('60');
+      await book.getByRole('img', {name:'同期累計報酬圖'}).waitFor();
+      assert.ok(downloads.length <= 6);
+      await book.getByLabel('股票或 ETF 代號').fill('2330');
+      await book.getByLabel('與 0050 同期比較').check();
+      await page.waitForFunction(() => document.querySelector('[data-market-history=equity]').textContent.includes('綠色 0050'));
+      await book.getByLabel('報酬口徑').selectOption('total');
+      await book.getByRole('heading', {name:'含息報酬', exact:true}).waitFor();
+      await book.getByLabel('股票或 ETF 代號').fill('3034');
+      await book.getByRole('button', {name:'查詢歷史行情'}).click();
+      await book.getByRole('heading', {name:'每日技術指標'}).waitFor();
+      await book.locator('summary').filter({hasText: /^240 日移動平均線/}).click();
+      assert.match(await book.locator('details[open] .moy-commentary').last().innerText(), /平均收盤價/);
+      const only = Object.keys(quotes.markets.TWSE.securities).find(code => !budget.records['TWSE:' + code]);
+      await book.getByLabel('股票或 ETF 代號').fill(only);
+      await book.getByRole('button', {name:'查詢歷史行情'}).click();
+      await page.waitForFunction(() => document.querySelector('[data-market-history=equity] [role=status]').textContent.includes('僅有最新行情'));
+      await page.getByLabel('閱讀模式').selectOption('professional');
+      assert.equal(await book.locator('.moy-commentary').first().isVisible(), false);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await page.reload();
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+      await ctx.setOffline(true);
+      await page.reload();
+      assert.equal(await page.locator('#dashboard button').count(), 9);
+      assert.equal(await page.getByLabel('閱讀模式').inputValue(), 'professional');
+      assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key), privateFixture);
+      assert.deepEqual(errors, []);
+      console.log('PASS', width, 'catalog, case normalization, lazy partitions, 0050, mode, private storage, PWA');
+      await ctx.close();
+    }
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
