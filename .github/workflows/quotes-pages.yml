@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/v0.7-market-history']
+    branches: [main, 'feature/v0.8-stock-screener']
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --test tests/test_commentary.cjs
+      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --check screener.js && node --test tests/test_commentary.cjs tests/test_screener.cjs
       - name: Test deployable public files
         run: |
           time -p bash scripts/stage_pages.sh site
@@ -124,9 +124,19 @@ jobs:
       - name: Refresh available public fundamentals
         continue-on-error: true
         run: python -m scripts.research_facts
+      - name: Refresh public screener sources
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python -m scripts.screener_collect
+      - name: Extend rolling public market sessions
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          mkdir -p data/screener-sessions
+          python -m scripts.screener_sessions --budget 4
       - name: Commit the snapshot if it changed
         run: |
-          git add -- data/tw-quotes.json data/research data/market-history
+          git add -- data/tw-quotes.json data/research data/market-history data/screener data/screener-sessions
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update official closing prices'
             git push origin HEAD:main
