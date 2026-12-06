@@ -1,5 +1,8 @@
 """Fetch and normalize free exchange snapshots. Each feed stays independently recoverable."""
 import argparse
+import csv
+from io import StringIO
+from urllib.request import urlopen
 from datetime import date, datetime
 from math import isfinite
 from pathlib import Path
@@ -17,7 +20,7 @@ FEEDS = {
              "profile": W+"opendata/t187ap03_L", "trading": W+"exchangeReport/STOCK_DAY_ALL"},
     "TPEx": {"revenue": P+"mopsfin_t187ap05_O", "income": P+"mopsfin_t187ap06_O_ci",
              "balance": P+"mopsfin_t187ap07_O_ci", "valuation": P+"tpex_mainboard_peratio_analysis",
-             "profile": P+"mopsfin_t187ap03_O", "trading": P+"tpex_mainboard_daily_close_quotes"}
+             "profile": "https://mopsfin.twse.com.tw/opendata/t187ap03_O.csv", "trading": P+"tpex_mainboard_daily_close_quotes"}
 }
 ROOT = Path("data/screener")
 FIELDS = {
@@ -28,7 +31,7 @@ FIELDS = {
     "balance": {"assets": ("資產總計",), "liabilities": ("負債總計",), "equity": ("歸屬於母公司業主之權益合計", "歸屬於母公司業主之權益總計")},
     "valuation": {"pe": ("PEratio", "PriceEarningRatio"), "pb": ("PBratio", "PriceBookRatio"),
                   "yield": ("DividendYield", "YieldRatio")},
-    "profile": {"shares": ("已發行普通股數或TDR原股發行股數", "普通股發行股數", "已發行普通股數"), "currency": ("財務報表類型", "財務報告編製基礎")},
+    "profile": {"shares": ("已發行普通股數或TDR原股發行股數", "普通股發行股數", "已發行普通股數")},
     "trading": {"turnover": ("TradeValue", "TransactionAmount"), "close": ("ClosingPrice", "Close")},
 }
 CODE_KEYS = ("公司代號", "SecuritiesCompanyCode", "Code")
@@ -95,12 +98,20 @@ def normalize(rows, kind, today, active, minimum=100):
             data[code]["industry"] = str(cat).strip()
         if kind == "profile":
             data[code]["name"] = str(pick(row, ("公司簡稱", "公司名稱", "CompanyName")) or "").strip()
-    if len(data) < minimum or sum(bool(item["values"]) for item in data.values()) < minimum // 2 and kind != "profile":
+    if len(data) < minimum or sum(bool(item["values"]) for item in data.values()) < minimum // 2 :
         raise ValueError(f"incomplete {kind} feed: {len(data)} catalog matches")
     dated = sorted({item["date"] for item in data.values() if item["date"]})
     if kind in {"valuation", "trading"} and len(dated) != 1:
         raise ValueError("expected one verified trading date")
     return data
+
+
+def fetch_profile_csv(url):
+    with urlopen(url, timeout=20) as response:
+        body = response.read(5_000_001)
+    if len(body) > 5_000_000:
+        raise ValueError("company roster exceeds size limit")
+    return list(csv.DictReader(StringIO(body.decode("utf-8-sig"))))
 
 
 def collect(root, quotes, today, fetch=get):
@@ -110,7 +121,7 @@ def collect(root, quotes, today, fetch=get):
             path = root / market / (name + ".json")
             prior = read(path, {})
             try:
-                current = normalize(fetch(url), name, today, active)
+                current = normalize(fetch_profile_csv(url) if url.endswith('.csv') and fetch is get else fetch(url), name, today, active)
                 if prior and len(current) < .85 * len(prior["rows"]):
                     raise ValueError("coverage fell below 85% of last valid response")
                 for code, row in current.items():

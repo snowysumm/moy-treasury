@@ -1,4 +1,4 @@
-name: Seed public screener feeds
+name: Verify official TPEx company roster
 on:
   push:
     branches: [feature/v0.8-stock-screener]
@@ -8,7 +8,6 @@ permissions:
 jobs:
   seed:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,9 +16,20 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          python -m scripts.screener_collect
-          git add data/screener
+          python - <<'PY'
+          from pathlib import Path
+          from datetime import datetime
+          from scripts.screener_collect import TAIPEI, FEEDS, fetch_profile_csv, normalize
+          from scripts.market_storage import read, encode, replace
+          url=FEEDS['TPEx']['profile']
+          payload=fetch_profile_csv(url)
+          print('Issuer columns:', list(payload[0]))
+          today=datetime.now(TAIPEI).date().isoformat()
+          rows=normalize(payload,'profile',today,read(Path('data/tw-quotes.json'))['markets']['TPEx']['securities'])
+          replace(Path('data/screener/TPEx/profile.json'),encode({'source':url,'retrieved':today,'rows':rows,'yearEndEquity':{}}))
+          PY
+          git add data/screener/TPEx/profile.json
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Seed validated TWSE and TPEx public screener snapshots'
+          git commit -m 'Populate TPEx shares from the official MOPS company roster'
           git push origin HEAD:feature/v0.8-stock-screener
