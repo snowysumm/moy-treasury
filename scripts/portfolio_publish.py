@@ -12,14 +12,23 @@ def install_shell(site):
     """Add the independent lab to the staged app shell."""
     index = site / "index.html"
     html = index.read_text(encoding="utf-8")
-    style = '<link rel="stylesheet" href="./portfolio-lab.css">'
+    style = ''.join(f'<link rel="stylesheet" href="./{name}.css">' for name in ("portfolio-lab", "workstation"))
     scripts = "".join(f'<script src="./{name}.js"></script>'
-                      for name in ("portfolio-engine", "portfolio-paper", "portfolio-lab"))
+                      for name in ("portfolio-engine", "portfolio-paper", "portfolio-lab", "workstation-core", "workstation"))
     for marker in ("</head>", "</body>"):
         if html.count(marker) != 1:
             raise ValueError("Unexpected app shell structure")
-    html = html.replace("</head>", style + "</head>").replace("</body>", scripts + "</body>")
-    index.write_text(html.replace("V0.8", "V0.9"), encoding="utf-8")
+    if "<script" in html[:html.index("</head>")]:
+        raise ValueError("Storage recovery must run before every other script")
+    # Inline, so recovery runs first and cannot be skipped by a failed request or a stale cache.
+    guard = (Path(__file__).resolve().parent.parent / "storage-safety.js").read_text(encoding="utf-8")
+    if "</script" in guard.lower():
+        raise ValueError("Storage recovery cannot be inlined")
+    # The guard's lock page contains its own head and body tags, so insert it last and only once.
+    html = html.replace("</body>", scripts + "</body>", 1)
+    html = html.replace("</head>", style + "<script>" + guard + "</script></head>", 1)
+    index.write_text(html.replace("Private investment & research office · V0.8", "Private investment & research office · V1.0")
+                     .replace("V0.8 Research Engine", "V1.0 每日投資研究工作站"), encoding="utf-8")
 
 
 def build(site, source=ROOT):
