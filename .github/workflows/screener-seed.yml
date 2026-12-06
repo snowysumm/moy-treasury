@@ -1,0 +1,25 @@
+name: Seed public screener feeds
+on:
+  push:
+    branches: [feature/v0.8-stock-screener]
+    paths: ['.github/workflows/screener-seed.yml']
+permissions:
+  contents: write
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/v0.8-stock-screener
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m scripts.screener_collect
+          git add data/screener
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Seed validated TWSE and TPEx public screener snapshots'
+          git push origin HEAD:feature/v0.8-stock-screener
