@@ -1,5 +1,5 @@
-const CACHE = 'moy-treasury-v08';
-const SHELL = ['./', './index.html', './quotes.js', './commentary.js', './commentary.css', './research.js', './market-history.js', './market-history.css', './screener-factors.js', './screener.js', './screener.css', './manifest.webmanifest',
+const CACHE = 'moy-treasury-v09';
+const SHELL = ['./', './index.html', './quotes.js', './commentary.js', './commentary.css', './research.js', './market-history.js', './market-history.css', './screener-factors.js', './screener.js', './screener.css', './portfolio-engine.js', './portfolio-paper.js', './portfolio-lab.js', './portfolio-lab.css', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-180.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));

@@ -188,6 +188,10 @@
     actions.className = 'actions';
     const button = make('button', watch.has(key) ? '移出本機觀察' : '加入本機觀察', actions);
     button.onclick = () => saved(key, button);
+    if (globalThis.PortfolioLab) {
+      const portfolio = make('button', '加入實驗室組合', actions);
+      portfolio.onclick = () => PortfolioLab.add(key);
+    }
     if (!row.watched) {
       const request = make('details', null, entry);
       make('summary', '申請公開歷史回補', request);

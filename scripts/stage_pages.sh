@@ -2,7 +2,7 @@
 set -euo pipefail
 dest=$1
 mkdir -p "$dest/data/research"
-cp .nojekyll index.html quotes.js commentary.js commentary.css research.js market-history.js market-history.css screener-factors.js screener.js screener.css sw.js manifest.webmanifest icon-*.png "$dest/"
+cp .nojekyll index.html quotes.js commentary.js commentary.css research.js market-history.js market-history.css screener-factors.js screener.js screener.css portfolio-engine.js portfolio-paper.js portfolio-lab.js portfolio-lab.css sw.js manifest.webmanifest icon-*.png "$dest/"
 cp data/tw-quotes.json "$dest/data/"
 for code in 0050 2330 6488 00679B; do
   cp "data/research/$code.json" "$dest/data/research/"
@@ -17,3 +17,5 @@ python -m scripts.market_history build --dest "$dest/data/market"
 python -m scripts.market_indicators "$dest/data/market"
 
 python -m scripts.screener_publish "$dest"
+
+python -m scripts.portfolio_publish "$dest"

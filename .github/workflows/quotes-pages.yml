@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/v0.8-stock-screener']
+    branches: [main, 'feature/v0.9-portfolio-lab']
   schedule:
     # Taiwan time 19:23 and 08:23. TWSE may publish one session later than TPEx.
     - cron: '23 11 * * 1-5'
@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --check screener.js && node --test tests/test_commentary.cjs tests/test_screener.cjs
+      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --check screener.js && node --check portfolio-lab.js && node --test tests/test_commentary.cjs tests/test_screener.cjs tests/test_portfolio.cjs
       - name: Test deployable public files
         run: |
           time -p bash scripts/stage_pages.sh site
@@ -175,7 +175,7 @@ jobs:
           SITE: ${{ steps.deployment.outputs.page_url }}
           EXPECTED_DIGEST: ${{ needs.snapshot.outputs.digest }}
         run: |
-          mkdir -p verify/data/research verify/data/market
+          mkdir -p verify/data/research verify/data/market verify/data/portfolio
           for attempt in {1..10}; do
             query="?run=$GITHUB_RUN_ID&attempt=$attempt"
             if curl --fail --silent --show-error --max-time 15 "${SITE%/}/checksums.sha256$query" -o verify/checksums.sha256 &&
@@ -184,7 +184,7 @@ jobs:
                 mkdir -p "$(dirname "verify/$path")"
                 curl --fail --silent --show-error --max-time 15 "${SITE%/}/$path$query" -o "verify/$path" || break
               done < verify/checksums.sha256
-              if (cd verify && sha256sum --check checksums.sha256 && find data/market -type f -name '*.json.gz' -print0 | xargs -0 -r gzip -t); then exit 0; fi
+              if (cd verify && sha256sum --check checksums.sha256 && find data/market data/portfolio -type f -name '*.json.gz' -print0 | xargs -0 -r gzip -t); then exit 0; fi
             fi
             sleep 6
           done
