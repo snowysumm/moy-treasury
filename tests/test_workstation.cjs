@@ -79,6 +79,8 @@ test('health valuation concentration, nullable cash and V0.9 comparison basis',(
   assert.equal(h.cashRatio,1/6);assert.equal(h.max,.8);
   assert.equal(w.breakdown([{symbol,units:10}],null,{[symbol]:100},c.catalog).cashRatio,null);
   assert.equal(w.breakdown([{symbol,units:10}],0,{},{}),null);
+  assert.deepEqual(w.breaches({...h,risk:{volatility:.29,drawdown:-.2}},{risk:80,riskVol:30,riskDraw:19}),
+    [['集中度',.8,80],['最大回撤',.2,19]]);
   const book=p.create('test'), old=book.paper;
   old.nav=[{day:'2026-12-04',value:2970,base:2951}];
   assert.equal(p.aligned(old),false);

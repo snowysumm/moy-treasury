@@ -7,7 +7,7 @@
     'moy-screener-watch-v1', 'moy-portfolio-lab-v1'];
   const positive = e.positive;
   const codes = ['price','daily','ma5','ma10','ma20','ma60','rsi','macd','vol','revenue'];
-  const fresh = () => ({version:1,rules:[],alerts:{},journal:[],reviews:{},risk:50});
+  const fresh = () => ({version:1,rules:[],alerts:{},journal:[],reviews:{},risk:50,riskVol:30,riskDraw:20});
   function shift(day, amount) {
     const d=new Date(day);
     d.setUTCDate(d.getUTCDate()+amount);
@@ -131,22 +131,32 @@
     return {gross,net,cashRatio:positive(net)?cash/net:null,max,
       sectors:Object.entries(sectors).map(([name,v])=>[name,v/gross]).sort((a,b)=>b[1]-a[1])};
   }
+  function breaches(h, state) {
+    if(!h)return [];
+    return [
+      ['集中度',h.max,state.risk],
+      ['年化波動',h.risk?.volatility,state.riskVol??30],
+      ['最大回撤',e.finite(h.risk?.drawdown)?Math.abs(h.risk.drawdown):null,state.riskDraw??20]
+    ].filter(([,value,threshold])=>e.finite(value)&&value*100>=threshold);
+  }
   function validateState(s) {
     const str = (x,n=4000) => typeof x==='string'&&x.length<=n;
     const stamp = x => typeof x==='string'&&e.finite(Date.parse(x));
     const id = x => str(x,100)&&/^[\w-]+$/.test(x);
     const reading = x => x&&e.finite(x.value)&&e.validDay(x.day);
+    const limit = x => e.finite(x)&&x>0&&x<=100;
     const rule = r => r&&id(r.id)&&e.code.test(r.symbol)&&codes.includes(r.kind)&&
       ['gte','lte'].includes(r.op)&&e.finite(r.level);
     const decision = j => j&&id(j.id)&&e.code.test(j.symbol)&&stamp(j.time)&&['observe','buy','sell','hold'].includes(j.action)&&
       ['basis','hypothesis','risk','invalid'].every(k=>str(j[k]))&&[5,20,60].includes(j.horizon)&&
-      (j.snapshot===null||(reading(j.snapshot)&&positive(j.snapshot.value)&&str(j.snapshot.source,200)));
+      (j.snapshot===null||(reading(j.snapshot)&&positive(j.snapshot.value)&&str(j.snapshot.source,200)&&
+       (j.snapshot.indicators===undefined||map(j.snapshot.indicators,reading))));
     const obj = x => x&&typeof x==='object'&&!Array.isArray(x);
     const map = (x,check) => obj(x)&&Object.values(x).every(check);
     if(!s||s.version!==1||!Array.isArray(s.rules)||!s.rules.every(rule)||!Array.isArray(s.journal)||
       !s.journal.every(decision)||!map(s.alerts,x=>rule(x)&&reading(x)&&stamp(x.triggered))||
       !map(s.reviews,x=>x&&e.validDay(x.day)&&positive(x.close)&&e.finite(x.return))||
-      !e.finite(s.risk)||s.risk<=0||s.risk>100)throw Error('工作站資料格式無法驗證');
+      !limit(s.risk)||[s.riskVol,s.riskDraw].some(x=>x!==undefined&&!limit(x)))throw Error('工作站資料格式無法驗證');
     return s;
   }
   function restore(storage, backup, validators) {
@@ -166,5 +176,5 @@
     return {version:1,app:'moy-workstation',values:Object.fromEntries(stores.map(k=>[k,storage.getItem(k)]))};
   }
   globalThis.MoyWorkstation={key,backupKey,stores,codes,fresh,shift,expected,history,indicators,metric,alerts,review,
-    breakdown,validateState,restore,backup};
+    breakdown,breaches,validateState,restore,backup};
 })();

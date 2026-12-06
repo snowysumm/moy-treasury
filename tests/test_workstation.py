@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from scripts.market_storage import read
-from scripts.screener_sessions import parse
+from scripts.screener_sessions import parse, twd_eligible
 from scripts.workstation_publish import previous, record, summarize, turnover_from_screen
 from datetime import date
 
@@ -28,12 +28,15 @@ class WorkstationTests(TestCase):
         self.assertEqual(turnover_from_screen(catalog, day)["value"], 55)
         self.assertIsNone(turnover_from_screen(catalog, "2026-12-03"))
         payload = {"date": "20261204", "tables": [
-            {"fields": ["證券代號", "收盤價", "成交金額"], "data": [["0050", "50", "900"], ["2330", "700", "1,000"]]}
+            {"fields": ["證券代號", "收盤價", "成交金額"], "data": [["0050", "50", "900"], ["2330", "700", "1,000"], ["00628K", "20", "1,000,000"]]}
         ]}
         amount = {}
-        self.assertEqual(len(parse(payload, "TWSE", date.fromisoformat(day), floor=1, turnover=amount)), 2)
+        self.assertEqual(len(parse(payload, "TWSE", date.fromisoformat(day), floor=1, turnover=amount)), 3)
         self.assertEqual(amount["value"], 1900)
         self.assertEqual(amount["basis"], "report")
+        self.assertEqual(amount["total"], 2)
+        self.assertFalse(twd_eligible("00628K"))
+        self.assertTrue(twd_eligible("00679B"))
 
     def test_failed_workflow_keeps_last_success(self):
         with TemporaryDirectory() as tmp:

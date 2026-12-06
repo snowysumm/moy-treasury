@@ -41,7 +41,17 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await page.clock.setFixedTime(new Date(quotes.markets.TWSE.tradeDate+'T21:30:00+08:00'));
       await page.goto('https://127.0.0.1:' + server.address().port);
       assert.equal(await page.locator('#dashboard button').count(), 9);
-      assert.equal(downloads.length, 0, 'loading the dashboard must not fetch shards');
+      assert.equal(downloads.length, 0, 'loading the dashboard must not fetch historical per-stock shards');
+      for(const [route, heading] of [['portfolio','現有持股'],['forecast','量化預測'],['journal','研究筆記'],['performance','績效檢討']]){
+        await page.locator('#dashboard [data-go='+route+']').click();
+        await page.locator('#view-'+route).getByRole('heading',{name:heading,exact:true}).waitFor();
+      }
+      await page.locator('#dashboard [data-go=strategy]').click();
+      await page.locator('#demoBT').click();
+      await page.locator('#runBT').click();
+      assert.ok((await page.locator('#btResult').textContent()).trim().length>0);
+      await page.locator('#dashboard [data-go=performance]').click();
+      assert.ok((await page.locator('#lastBacktest').textContent()).trim().length>0);
       await page.locator('#dashboard [data-go=library]').click();
       await page.getByRole('heading', {name:'藏書閣・資料庫總覽'}).waitFor();
       await page.locator('[data-market-history=library] table').waitFor();
@@ -149,6 +159,10 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await work.getByRole('button',{name:'重新檢查公開資料'}).click();
       await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
       assert.equal(await work.getByRole('button',{name:'前往個股研究'}).count(),1);
+      await work.getByRole('button',{name:'前往個股研究'}).click();
+      assert.match(await page.locator('#view-equity .workstation-context').innerText(),/TWSE:0050/);
+      await page.locator('#dashboard [data-go=overview]').click();
+      await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
       await work.getByRole('button',{name:'組合健康',exact:true}).click();
       await work.getByRole('heading',{name:'真實持股帳本'}).waitFor();
       await work.getByRole('heading',{name:'V0.9 模擬帳戶'}).waitFor();
@@ -160,6 +174,7 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       const workstationKey='moy-workstation-v1';
       const stateWork=await page.evaluate(k=>localStorage.getItem(k),workstationKey);
       assert.ok(JSON.parse(stateWork).journal[0].snapshot.value>0);
+      assert.ok(JSON.parse(stateWork).journal[0].snapshot.indicators.ma5.value>0);
       assert.ok(net.every(r=>r.method==='GET'&&!r.body&&!/0050|private-journal-e739/.test(r.url)),JSON.stringify(net));
       await work.getByRole('button',{name:'來源與備份',exact:true}).click();
       const ready=page.waitForEvent('download');

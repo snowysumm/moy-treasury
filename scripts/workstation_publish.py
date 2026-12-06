@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from scripts.market_storage import encode, read, replace
-from scripts.screener_sessions import DAILY, ROOT, dates_at
+from scripts.screener_sessions import DAILY, ROOT, dates_at, twd_eligible
 from scripts.update_quotes import TAIPEI
 
 STATUS = Path("data/workstation-status.json")
@@ -50,12 +50,13 @@ def summarize(frame, prior, instruments, ignored):
 
 
 def turnover_from_screen(instruments, day):
-    values = [cell[0] for row in instruments.values()
+    eligible = {code: row for code, row in instruments.items() if twd_eligible(code)}
+    values = [cell[0] for row in eligible.values()
               if (cell := row["metrics"].get("turnover")) and cell[1] == day and cell[4] == "valid"
               and number(cell[0]) and cell[0] >= 0]
-    if len(values) < .8 * len(instruments) or not values:
+    if len(values) < .8 * len(eligible) or not values:
         return None
-    return {"value": sum(values), "count": len(values), "total": len(instruments), "basis": "catalog"}
+    return {"value": sum(values), "count": len(values), "total": len(eligible), "basis": "catalog"}
 
 
 def build(site, archive=ROOT, attempts=STATUS):
@@ -92,7 +93,8 @@ def build(site, archive=ROOT, attempts=STATUS):
         market, code = row["market"], row["code"]
         price = quotes["markets"][market]["securities"].get(code, {}).get("close")
         catalog[market + ":" + code] = {"name": row["name"], "kind": row["kind"], "industry": row["industry"],
-            "quoteDay": row["quoteDay"], "close": price, "metrics": {"growth": row["metrics"].get("growth")}}
+            "quoteDay": row["quoteDay"], "close": price, "twd": twd_eligible(code),
+            "metrics": {"growth": row["metrics"].get("growth")}}
     out = {"version": 1, "venues": venues, "attempts": read(attempts, {}), "catalog": catalog,
            "sources": screener["sources"]}
     dest = public / "workstation.json"

@@ -18,7 +18,7 @@
   const pct=v=>e.finite(v)?fmt(v*100)+'%':'—';
   const time=v=>v&&Number.isFinite(Date.parse(v))&&v.length>10
     ?new Date(v).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):v??'—';
-  const labels={price:'收盤價（元）',daily:'單日漲跌（%）',ma5:'5 日平均收盤價',ma10:'10 日平均收盤價',
+  const labels={price:'收盤價（原幣）',daily:'單日漲跌（%）',ma5:'5 日平均收盤價',ma10:'10 日平均收盤價',
     ma20:'20 日平均收盤價',ma60:'60 日平均收盤價',rsi:'相對強弱指數（14 日）',macd:'指數均線差離柱（12／26／9）',
     vol:'20 日年化波動率（%）',revenue:'月營收年增率（%）'};
   const acts={observe:'觀察',buy:'買入',sell:'賣出',hold:'暫不操作'};
@@ -59,7 +59,9 @@
   function write(change){
     try{
       if(privateError)throw Error('現有工作站資料無法讀取。請先還原一份有效備份。');
-      const next=structuredClone(privateData);change(next);
+      const raw=localStorage.getItem(core.key);
+      const next=raw?core.validateState(JSON.parse(raw)):structuredClone(privateData);
+      change(next);
       core.validateState(next);
       localStorage.setItem(core.key,JSON.stringify(next));privateData=next;
       return true;
@@ -109,7 +111,13 @@
       const row=core.review(item,n,context);
       if(row){copy.reviews[key]=row;changed=true;}
     }
-    if(changed)write(next=>Object.assign(next,copy));
+    if(changed)write(next=>{
+      const active=new Set(next.rules.map(r=>r.id));
+      for(const [key,hit] of Object.entries(copy.alerts))
+        if(active.has(hit.id)&&!Object.hasOwn(next.alerts,key))next.alerts[key]=hit;
+      for(const [key,review] of Object.entries(copy.reviews))
+        if(!Object.hasOwn(next.reviews,key))next.reviews[key]=review;
+    });
   }
   function marketPanel(p){
     title(p,'每日市場簡報');
@@ -124,8 +132,8 @@
       const card=el(p,'section');el(card,'h4',venue==='TWSE'?'上市市場':'上櫃市場');
       if(!row){para(card,'此交易日尚無核對資料。最新有效日 '+info.quoteDay+'。');continue;}
       const b=row.breadth;
-      para(card,'上漲 '+b.up+' ／ 持平 '+b.flat+' ／ 下跌 '+b.down+'。可比較 '+row.matched+' / '+row.total+' 檔，對照 '+(row.previous??'—')+'。');
-      if(!row.matched)para(card,'缺前一交易日或當日的可比較收盤，漲跌分布不足。');
+      if(row.matched)para(card,'上漲 '+b.up+' ／ 持平 '+b.flat+' ／ 下跌 '+b.down+'。可比較 '+row.matched+' / '+row.total+' 檔，對照 '+(row.previous??'—')+'。');
+      else para(card,'缺前一交易日或當日的可比較收盤，漲跌分布留白。涵蓋 0 / '+row.total+' 檔。');
       para(card,'成交金額 '+(row.turnover?'NT$'+fmt(row.turnover.value,0)+'（'+row.turnover.count+'/'+row.turnover.total+' 檔，'+(row.turnover.basis==='report'?'整市場報表':'現行名冊成交資料')+'）':'—')+'。同期口徑的前日差 '+fmt(row.turnoverChange,0)+' 元。');
       if(row.benchmark){
         const b=row.benchmark;
@@ -138,7 +146,7 @@
         const details=el(card,'details');el(details,'summary','產業強弱及樣本數');
         table(details,['產業','等權價格變動','樣本'],sectors.map(x=>[x.name,pct(x.change),x.count]));
       }
-      commentary(card,['可比較的 '+row.matched+' 檔中，有 '+b.up+' 檔上漲、'+b.down+' 檔下跌。',
+      commentary(card,[row.matched?'可比較的 '+row.matched+' 檔中，有 '+b.up+' 檔上漲、'+b.down+' 檔下跌。':'缺兩日皆有收盤資料的標的，漲跌分布留白。',
         '用同一標的的兩日收盤比較，產業採當期名冊分類及等權平均。','可看上漲是否集中在少數產業。',
         '缺價與異常跳價會排除。收盤變動無法說明新聞原因或之後走勢。',
         '像逐一比較同一籃菜兩天的價格，缺標價的菜不算進漲跌分布。']);
@@ -183,6 +191,7 @@
       '可知道哪個數字越過原先設定的範圍。','漲跌與指標不能單獨證明買賣有利。','像設定溫度警示，達線後需要查明狀況。']);
   }
   function bookHealth(positions,cash){
+    if(positions.some(p=>context.catalog[p.symbol]?.twd===false))return null;
     const latest=positions.map(pos=>[pos.symbol,mark(pos.symbol)]);
     const dates=new Set(latest.map(([,m])=>m?.day));
     if(dates.size>1||latest.some(([,m])=>!m))return null;
@@ -199,9 +208,10 @@
     return {...info,day,marks,values:exact?values:[],risk,count:exact?overlap:0};
   }
   function healthTable(p,h){
-    if(!h){para(p,'報價日期不一致或有缺價，集中度、曝險與風險數值保留空白。');return;}
+    if(!h){para(p,'報價日期不一致、缺價或含未換算的外幣標的時，集中度、曝險與風險留白。');return;}
     para(p,'估值日 '+(h.day??'—')+' · 現金比 '+pct(h.cashRatio)+' · 最大單一持股 '+pct(h.max)+' · 年化波動 '+pct(h.risk?.volatility)+' · 最大回撤 '+pct(h.risk?.drawdown)+'（共同 '+h.count+' 日）。');
-    if(h.max*100>=privateData.risk)para(p,'集中度提醒：實際 '+pct(h.max)+'，門檻 '+fmt(privateData.risk)+'%。');
+    for(const [name,value,threshold] of core.breaches(h,privateData))
+      para(p,name+'提醒：實際 '+pct(value)+'，門檻 '+fmt(threshold)+'%。');
     if(h.sectors.length)table(p,['產業／資產','持股市值占比'],h.sectors.map(([a,b])=>[a,pct(b)]));
   }
   function realHealth(){
@@ -228,8 +238,11 @@
   }
   function health(p){
     title(p,'投資組合健康檢查');
-    const risk=field(p,'集中度提醒門檻（%）','number',{value:privateData.risk,min:.01,max:100,step:.01});
-    risk.onchange=()=>{if(write(x=>{x.risk=risk.valueAsNumber;}))render();};
+    const limits=el(p,'div');limits.className='workstation-form';
+    for(const [key,label,initial] of [['risk','集中度',50],['riskVol','年化波動',30],['riskDraw','最大回撤',20]]){
+      const fieldNode=field(limits,label+'提醒門檻（%）','number',{value:privateData[key]??initial,min:.01,max:100,step:.01});
+      fieldNode.onchange=()=>{if(write(x=>{x[key]=fieldNode.valueAsNumber;}))render();};
+    }
     const real=realHealth();
     el(p,'h4','真實持股帳本');
     if(real){
@@ -248,7 +261,7 @@
       healthTable(p,sim.h);
     }else para(p,'可從策略實驗室建立 V0.9 模擬帳戶。');
     para(p,'現金比例＝現金÷總估值；產業曝險與最大持股比以持股市值為分母。風險使用共同交易日的現有持股價格與固定現金，成本留在實際淨值口徑中。');
-    commentary(p,['真實帳本與模擬帳戶分開看。','集中度門檻為 '+fmt(privateData.risk)+'%，只檢查單一持股占比。',
+    commentary(p,['真實帳本與模擬帳戶分開看。','單一持股門檻 '+fmt(privateData.risk)+'%，波動與回撤也有各自可調整的門檻。',
       '可辨識是否主要承擔單一公司或主要產業價格風險。','ETF 未穿透成分，現有持股回推的風險也不代表曾經持有的歷史績效。','像比較兩個獨立錢包，各自計算現金與資產。']);
   }
   function journal(p){
@@ -266,7 +279,11 @@
       ev.preventDefault();const s=resolve(symbol.value);
       if(!s){status.textContent='請輸入明確的市場與代號。';return;}
       const now=new Date(), reading=mark(s);
-      const snapshot=reading?{...reading,source:market?.venues?.[e.marketOf(s)]?.archiveSource??'官方日行情'}:null;
+      const indicators=Object.fromEntries(core.codes.filter(k=>k!=='price').flatMap(k=>{
+        const result=core.metric(k,s,context);
+        return result?[[k,result]]:[];
+      }));
+      const snapshot=reading?{...reading,indicators,source:market?.venues?.[e.marketOf(s)]?.archiveSource??'官方日行情'}:null;
       const row={id:crypto.randomUUID(),symbol:s,time:now.toISOString(),action:action.value,horizon:Number(horizon.value),snapshot,
         ...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()]))};
       if(write(next=>next.journal.push(row))){render();status.textContent='已保存決策；快照之後保持原樣。';}
@@ -275,6 +292,9 @@
     for(const j of privateData.journal.slice().reverse()){
       const details=el(p,'details');el(details,'summary',j.symbol+' · '+acts[j.action]+' · '+time(j.time));
       para(details,'決策收盤快照 '+fmt(j.snapshot?.value)+' 元 · '+(j.snapshot?.day??'當時資料不足')+' · '+(j.snapshot?.source??'—'));
+      if(j.snapshot?.indicators&&Object.keys(j.snapshot.indicators).length)
+        table(details,['決策快照指標','數值','資料日','期別'],
+          Object.entries(j.snapshot.indicators).map(([k,v])=>[labels[k],fmt(v.value),v.day,v.period]));
       para(details,'預期觀察 '+j.horizon+' 個交易日');
       for(const [label,text] of [['研究依據',j.basis],['投資假設',j.hypothesis],['風險',j.risk],['反證條件',j.invalid]])para(details,label+'　'+text);
       table(details,['決策後交易日','檢視日期','收盤','對決策快照價格變動'],[5,20,60].map(n=>{
@@ -290,7 +310,7 @@
     const list=Object.entries(market?.attempts??{}).map(([k,v])=>[sources[k]??k,time(v.lastSuccess),
       time(v.attempt),'工作流程層級',v.state==='success'?'完成':v.state]);
     for(const [k,v] of Object.entries(market?.venues??{}))list.push([k+' 收盤',time(v.updated),time(market?.attempts?.quote?.attempt),v.quoteDay,market?.attempts?.quote?.state==='failure'?'保留最後有效資料':'有效快照']);
-    for(const [k,v] of Object.entries(market?.sources??{}))list.push([k,time(v.retrieved),time(v.update?.attemptedAt),
+    for(const [k,v] of Object.entries(market?.sources??{}))list.push([k,time(v.update?.lastSuccessAt??v.retrieved),time(v.update?.attemptedAt),
       v.periods?.join(' ～ ')??(k.endsWith(':sessions')?v.retrieved:'—'),
       (v.update?.state??'—')+(v.update?.reason?' · '+v.update.reason:'')]);
     if(list.length)table(p,['來源','最後有效更新','最近嘗試','快照期別','狀態'],list);
@@ -331,7 +351,8 @@
     el(p,'h4','今日變化');
     const latest=Object.entries(market?.venues??{}).flatMap(([m,v])=>v.rows.length?[[m,v.rows.at(-1)]]:[]);
     if(!latest.length)para(p,'公開市場摘要尚未載入。');
-    for(const [m,r] of latest)para(p,m+' '+r.day+'：可比較 '+r.matched+'/'+r.total+' 檔，上漲 '+r.breadth.up+' 檔、下跌 '+r.breadth.down+' 檔。'+
+    for(const [m,r] of latest)para(p,m+' '+r.day+' · 可比較 '+r.matched+'/'+r.total+' 檔。'+
+      (r.matched?'上漲 '+r.breadth.up+' 檔、下跌 '+r.breadth.down+' 檔。':'漲跌分布留白。')+
       (r.benchmark?' 0050 價格變動 '+pct(r.benchmark.change)+'。':''));
     el(p,'h4','值得關注的訊號');
     const timeframe=reportedDates()[0];
@@ -343,8 +364,11 @@
     }
     el(p,'h4','可能的風險');
     const real=realHealth(), sim=simHealth(bookId);
-    for(const [name,h] of [['真實帳本',real?.h],['模擬帳戶',sim?.h]])
-      para(p,name+'最大單一持股 '+pct(h?.max)+'，提醒線 '+fmt(privateData.risk)+'%。'+(h?.max*100>=privateData.risk?' 已達提醒線。':''));
+    for(const [name,h] of [['真實帳本',real?.h],['模擬帳戶',sim?.h]]){
+      para(p,name+'最大單一持股 '+pct(h?.max)+'，提醒線 '+fmt(privateData.risk)+'%。');
+      for(const [label,value,limit] of core.breaches(h,privateData))
+        para(p,name+' '+label+' '+pct(value)+'，已達 '+fmt(limit)+'% 提醒線。');
+    }
     el(p,'h4','尚待確認的資訊');
     if(backupDue()){const line=para(p,localStorage.getItem(core.backupKey)?'待處理：已達七天未備份提醒。 ':'待處理：尚無完整備份。 ');btn(line,'開啟完整備份',()=>{tab='data';render();});}
     const pending=privateData.rules.filter(r=>!core.metric(r.kind,r.symbol,context)).length;
@@ -400,6 +424,13 @@
   btn(root,'重新檢查公開資料',refresh);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
   document.querySelector('#dashboard').addEventListener('click',event=>{if(event.target.closest('[data-go=overview]')){render();refresh();}});
-  addEventListener('storage',event=>{if(core.stores.includes(event.key)){render();refresh();}});
+  addEventListener('storage',event=>{
+    if(!core.stores.includes(event.key))return;
+    if(event.key===core.key){
+      try{privateData=event.newValue?core.validateState(JSON.parse(event.newValue)):core.fresh();privateError=false;}
+      catch{privateError=true;}
+    }
+    render();refresh();
+  });
   render();refresh();
 })();

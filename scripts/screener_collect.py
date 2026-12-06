@@ -173,6 +173,8 @@ def collect(root, quotes, today, fetch=get):
             path = root / market / (name + ".json")
             prior = read(path, {})
             status_key = market + ":" + name
+            attempted = datetime.now(TAIPEI).isoformat(timespec="seconds")
+            last_success = status.get(status_key, {}).get("lastSuccessAt") or prior.get("retrieved")
             try:
                 current = normalize(fetch_profile_csv(url) if url.endswith('.csv') and fetch is get else fetch(url), name, today, active)
                 validate_refresh(name, current, prior.get("rows", {}), active)
@@ -187,11 +189,12 @@ def collect(root, quotes, today, fetch=get):
                 changed = any(prior.get(k) != v for k, v in snapshot.items())
                 if changed:
                     replace(path, encode({**snapshot, "retrieved": today}))
-                status[status_key] = {"state": "updated" if changed else "unchanged", "attemptedAt": today}
+                status[status_key] = {"state": "updated" if changed else "unchanged",
+                                      "attemptedAt": attempted, "lastSuccessAt": attempted}
                 print(market, name, len(current), sorted({key for row in current.values() for key in row["values"]}), flush=True)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 status[status_key] = {"state": "retained" if prior.get("rows") else "unavailable",
-                                      "attemptedAt": today, "reason": str(error)[:160]}
+                                      "attemptedAt": attempted, "lastSuccessAt": last_success, "reason": str(error)[:160]}
                 print(market, name, status[status_key]["state"], error, flush=True)
             replace(status_path, encode(status))
 

@@ -21,6 +21,11 @@ CODE_FIELDS = {"證券代號", "股票代號", "代號"}
 CLOSE_FIELDS = {"收盤價", "收盤"}
 
 
+def twd_eligible(code):
+    """Official foreign-currency ETF suffixes; do not add them to TWD amounts."""
+    return not (code.startswith("00") and code[-1] in "KMSCV")
+
+
 def parse(payload, market, day, floor=None, turnover=None):
     if not isinstance(payload, dict):
         raise ValueError("invalid market report")
@@ -42,7 +47,7 @@ def parse(payload, market, day, floor=None, turnover=None):
     if len(matches) != 1:
         raise ValueError("cannot identify the whole-market close table uniquely")
     table, code_at, close_at, money_at = matches[0]
-    amounts = []
+    amounts, eligible = [], 0
     found, rows = set(), {}
     for row in table:
         code = str(row[code_at]).strip()
@@ -51,17 +56,19 @@ def parse(payload, market, day, floor=None, turnover=None):
         if code in found:
             raise ValueError(f"duplicate code {code}")
         found.add(code)
-        if turnover is not None and money_at is not None:
-            value = numerical(row[money_at])
-            if value is not None and value >= 0:
-                amounts.append(value)
+        if twd_eligible(code):
+            eligible += 1
+            if turnover is not None and money_at is not None:
+                value = numerical(row[money_at])
+                if value is not None and value >= 0:
+                    amounts.append(value)
         close = numerical(row[close_at])
         if close is not None and close > 0:
             rows[code] = close
     if len(rows) < (FLOOR[market] if floor is None else floor) or len(rows) < .8 * len(found):
         raise ValueError(f"incomplete closes: {len(rows)}/{len(found)}")
-    if turnover is not None and amounts and len(amounts) >= .8 * len(found):
-        turnover.update(value=sum(amounts), count=len(amounts), total=len(found), basis="report")
+    if turnover is not None and amounts and len(amounts) >= .8 * eligible:
+        turnover.update(value=sum(amounts), count=len(amounts), total=eligible, basis="report")
     return rows
 
 
