@@ -11,6 +11,7 @@ for code in 0050 2330 6488 00679B; do
   fi
 done
 cp data/research/model.json "$dest/data/research/"
+cp display_ic_field_guide.pdf "$dest/"
 
 python -m scripts.market_history build --dest "$dest/data/market"
 
