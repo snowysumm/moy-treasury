@@ -1,0 +1,8 @@
+.portfolio-lab .lab-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));align-items:end;gap:10px;margin:12px 0}
+.portfolio-lab .lab-grid button {white-space:normal}
+.portfolio-lab .lab-scroll {overflow-x:auto;margin-block:8px}
+.portfolio-lab table {border-collapse:collapse;width:100%}
+.portfolio-lab td,.portfolio-lab th {padding:6px;text-align:start}
+.portfolio-lab canvas {width:100%;height:175px;display:block}
+.portfolio-lab details {margin-block:12px}
+.portfolio-lab p {overflow-wrap:anywhere}
