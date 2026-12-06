@@ -79,6 +79,9 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await screener.getByLabel('代號或名稱').fill('2881');
       await screener.getByRole('button', {name:'套用篩選'}).click();
       await screener.getByRole('heading', {name:/2881 富邦金/}).waitFor();
+      const broad = screener.locator('.screener-card').filter({hasText:'2881'});
+      await broad.getByText('專業數值與各項分數來源').click();
+      await broad.getByText(/原始收盤（未還原）/).first().waitFor();
       await screener.getByLabel('評估框架').selectOption('etf');
       await screener.getByLabel('代號或名稱').fill('0050');
       await screener.getByRole('button', {name:'套用篩選'}).click();

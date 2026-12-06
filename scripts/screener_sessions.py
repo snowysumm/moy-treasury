@@ -140,7 +140,7 @@ def make_stats(root, quotes):
         sessions[market] = {day: read(root / market / (day + ".json.gz")) for day in tail[-21:]}
         result["markets"][market] = {"reports": len(dates), "first": dates[0] if dates else None,
                                       "last": dates[-1] if dates else None, "contiguous": len(tail), "source": DAILY[market][0]}
-    reference = sessions.get("TWSE", {})
+    reference = dict(sessions.get("TWSE", {}))
     # TPEx may publish ahead of TWSE. Read exact archived benchmark dates when available.
     if "TPEx" in sessions:
         for day in sessions["TPEx"]:
