@@ -19,3 +19,5 @@ python -m scripts.market_indicators "$dest/data/market"
 python -m scripts.screener_publish "$dest"
 
 python -m scripts.portfolio_publish "$dest"
+
+cp portfolio-calendar.json "$dest/data/portfolio/calendar.json"

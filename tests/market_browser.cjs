@@ -99,6 +99,9 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await lab.getByLabel('資料範圍').selectOption('research');
       await lab.getByRole('button',{name:'執行歷史分析'}).click();
       await lab.getByRole('img',{name:'累積資產（NT$）'}).waitFor();
+      const original = lab.locator('details').filter({hasText:'瀏覽器測試組合 交易明細'}).first();
+      await original.locator('summary').click();
+      await original.locator('tbody tr').first().waitFor();
       await lab.getByRole('button',{name:'新建組合'}).click();
       await lab.getByRole('button',{name:'從本機觀察名單加入'}).click();
       await lab.getByText(/TWSE:2330 台積電/).first().waitFor();
@@ -111,6 +114,7 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await lab.getByLabel('決策理由').fill('測試本機委託');
       await lab.getByRole('button',{name:'記錄模擬委託'}).click();
       await lab.getByText('等待後續交易日').waitFor();
+      await lab.getByText(/尚無可核對的 0050 同期基準/).waitFor();
       const labKey='moy-portfolio-lab-v1';
       const labState=await page.evaluate(key=>localStorage.getItem(key),labKey);
       assert.ok(labState.includes('瀏覽器測試組合'));

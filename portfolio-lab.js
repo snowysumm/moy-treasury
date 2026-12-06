@@ -91,7 +91,7 @@
       limit:limit.valueAsNumber,reason:reason.value}));
   });
   button('依後續官方收盤更新',pgrid,()=>refreshPaper());
-  el('p','委託以台灣日期記錄，當天絕不模擬成交。取首個後續可核對交易日，錯過即失效。以限價、收盤代理價及市場成交金額檢查可成交情境。');
+  el('p','委託以台灣日期記錄，當天絕不模擬成交。等候官方日曆的首個後續交易日與所有相關市場同日行情，錯過即失效。以限價、收盤代理價及市場成交金額檢查可成交情境。');
   const pview=el('div');
   explain(root,['先記錄決策與委託，等待下一個可核對交易日。','已實現＝賣出扣費稅所得減已賣股成本。未實現＝持股同日估值減剩餘成本。','同期淨值由模擬現金加持股同日市值，並與同日 0050 比較。','缺價就不計完整淨值；這裡的成交條件只能描述試算。','像先寫購物清單與最高願付價格，再看隔天是否有貨和預算。']);
   const backup=grid(root);
@@ -195,14 +195,20 @@
       p.orders.slice().reverse().map(o=>[new Date(o.decidedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}),o.symbol+' '+o.side,
         o.units+'／'+dollars(o.limit),o.reason,o.fill?'成交 '+dollars(o.fill.price)+' · 費 '+dollars(o.fill.fee)+' · 稅 '+dollars(o.fill.tax):
           o.state==='pending'?'等待後續交易日':'未成交',o.day?[o.day,o.source,o.note].join(' · '):'—']));
-    if(p.nav.length){
-      const last=p.nav.at(-1), first=p.nav.find(r=>r.base!==null);
-      el('p','最新同期淨值 '+last.day+' · 組合 '+dollars(last.value)+' · 0050 '+dollars(last.base)+
-        (first?' · 同期起始 '+first.day+' · 組合 '+pc(last.value/first.value-1)+' · 0050 '+pc(last.base/first.base-1):''),pview);
-      table(pview,['共同交易日','組合淨值','0050 同期淨值'],p.nav.slice().reverse().map(r=>[r.day,dollars(r.value),dollars(r.base)]));
+    if(p.orders.length){
+      const synced=paper.aligned(p), latest=p.nav.at(-1), paired=synced ? latest?.base : null;
+      el('p','原始投入 '+dollars(p.capital)+' · 首次決策 '+p.orders[0].after+
+        (synced?' · 共同起始交易日 '+p.benchmark.day:' · 尚無可核對的 0050 同期基準'),pview);
+      if(latest){
+        el('p','最新淨值 '+latest.day+' · 組合 '+dollars(latest.value)+' · 0050 '+dollars(paired)+
+          ' · 資金報酬 '+pc(paper.cumulative(p.capital,latest.value))+' · 0050 '+pc(paper.cumulative(p.capital,paired)),pview);
+        table(pview,['交易日','組合淨值','0050 同期淨值'],p.nav.slice().reverse()
+          .map(r=>[r.day,dollars(r.value),dollars(synced?r.base:null)]));
+      }
     }
   }
 
+  const calendarPath='./data/portfolio/calendar.json';
   const cache=new Map();
   function read(url,zipped=false){
     if(!cache.has(url))cache.set(url,fetch(url,{cache:'no-cache'}).then(async r=>{
@@ -219,7 +225,8 @@
     return pending??=Promise.all([read('./data/screener.json'),read('./data/tw-quotes.json')]).then(([screen,quotes])=>{
       const values={};
       for(const row of screen.instruments){
-        const q=quotes.markets[row.market]?.securities?.[row.code];
+        const group=quotes.markets[row.market];
+        const q=group?.tradeDate===row.quoteDay ? group.securities?.[row.code] : null;
         const t=row.metrics.turnover;
         values[row.market+':'+row.code]={name:row.name,industry:row.industry,kind:row.kind,
           blocked:/-DR\b|\+[^ ]*U$/i.test(row.name)||(row.kind==='etf'&&/[KC]$/.test(row.code)),
@@ -271,9 +278,8 @@
       const daily=await manifest(), book=get();
       if(book.id!==active)return;
       const symbols=[...new Set([e.BASE,...Object.keys(book.paper.holdings),...book.paper.orders.filter(o=>o.state==='pending').map(o=>o.symbol)])];
-      const [books,raw]=await Promise.all([rolling(symbols),read('./data/market/actions.json')]);
+      const [books,raw,calendar]=await Promise.all([rolling(symbols),read('./data/market/actions.json'),read(calendarPath)]);
       if(state.active!==active)return;
-      const calendars=Object.fromEntries(Object.entries(books).map(([market,days])=>[market,Object.keys(days).sort()]));
       const events=raw.events.filter(x=>['split','reverseSplit'].includes(x.kind))
         .map(x=>({symbol:x.market+':'+x.code,day:x.effectiveDate,ratio:x.shareRatio}));
       const guarded={...daily};
@@ -284,7 +290,7 @@
         if(e.positive(before)&&e.positive(current?.close)&&!events.some(event=>event.symbol===s&&event.day===current.day) &&
             Math.abs(Math.log(current.close/before))>=Math.log(1.3)) guarded[s]={...current,close:null};
       }
-      if(edit(next=>{const target=get(next);target.paper=paper.advance(target,guarded,calendars,events);},true))say('已檢查官方收盤日與待處理委託。');
+      if(edit(next=>{const target=get(next);target.paper=paper.advance(target,guarded,calendar,events);},true))say('已檢查官方收盤日與待處理委託。');
     }catch(error){say(error.message);}
   }
   function chart(parent,label,series,key){
@@ -363,12 +369,15 @@
       if(scope!=='research'){
         el('p','短期快取只有收盤資料；缺交易量，僅作風險研究。回測請使用具有成交量的研究日線。',hist);
       }else{
+        const calendar=await read(calendarPath);
+        if(ticket!==request)return;
+        const venues=[...new Set(symbols.map(e.marketOf))];
         el('h3','事後選定組合的歷史情境分析',hist);
-        el('p','訊號日收盤後才決定股數與限價；下一共同交易日依收盤代理、成交量上限與資金條件試算。缺量、越限或資金不足會縮量或不成交。以期末標價，不假設賣出。',hist);
-        const sims=all.map((entry,i)=>e.backtest(result.days,data,events,weightList[i],entry,dates));
+        el('p','訊號日收盤後才決定股數與限價；只有官方日曆的首個後續交易日可試算，且兩個市場須有同日可核對資料。成交依收盤代理、成交量上限與資金條件。缺量、越限或資金不足會縮量或不成交。以期末標價，不假設賣出。',hist);
+        const sims=all.map((entry,i)=>e.backtest(result.days,data,events,weightList[i],entry,calendar,venues));
         const comparison=all.flatMap((entry,i)=>{
           const baseline=e.backtest(result.days,data,events,{[e.BASE]:1-entry.reserve/100},
-            {...entry,rebalance:'hold'},dates);
+            {...entry,rebalance:'hold'},calendar,venues);
           return [{name:entry.name,outcome:sims[i]},{name:'0050（'+entry.name+' 的同期基準）',outcome:baseline}];
         });
         el('p','每組以自身本金、保留現金比例與成本設定建立 0050 買入持有基準。',hist);

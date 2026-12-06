@@ -7,6 +7,29 @@
   const code = /^(?:TWSE|TPEx):\d{4,6}[A-Z]?$/;
   const validDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
     finite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
+  const marketOf = symbol => symbol.split(':')[0];
+  function session(day, markets, calendar) {
+    if (!validDay(day)) return null;
+    const date = new Date(day), year = day.slice(0,4);
+    const schedules = markets.map(m => calendar?.markets?.[m]?.[year]);
+    if (!schedules.length || schedules.some(d => !Array.isArray(d))) return null;
+    if ([0,6].includes(date.getUTCDay())) return {any:false,all:false};
+    const open = schedules.map(closed => !closed.includes(day.slice(5)));
+    return {any:open.some(Boolean),all:open.every(Boolean)};
+  }
+  function nextSession(after, markets, calendar) {
+    if (!validDay(after)) return null;
+    const date = new Date(after);
+    // A year without verified coverage is a boundary, including the decision year.
+    if (!session(after, markets, calendar)) return null;
+    for (let i=0;i<45;i++) {
+      date.setUTCDate(date.getUTCDate()+1);
+      const day=date.toISOString().slice(0,10), status=session(day,markets,calendar);
+      if (!status) return null;
+      if (status.any) return {day,shared:status.all};
+    }
+    return null;
+  }
   const validCosts = c => c && Object.keys(startCosts).every(k => finite(c[k]) && c[k] >= 0 &&
     (k === 'minimum' || c[k] <= (k === 'participation' ? 100 : 10)));
   const etf = symbol => symbol.split(':')[1].startsWith('00');
@@ -116,12 +139,12 @@
     if (!Number.isSafeInteger(count)) throw Error('公司行動有不足一股的處理，缺少現金補償資料');
     positions[event.symbol] = count;
   }
-  function backtest(days, data, events, targets, book, calendar=days) {
+  function backtest(days, data, events, targets, book, calendar, markets) {
     const instruments = Object.keys(targets);
     const positions = Object.fromEntries(instruments.map(s => [s,0]));
     let cash = book.capital, skipped = 0, queue = [], bucket = '';
     const trades = [], values = [];
-    const ordinal = new Map(calendar.map((day,i)=>[day,i]));
+    const venues = markets ?? [...new Set([...instruments,BASE].map(marketOf))];
     for (const day of days) {
       const mark = symbol => data[symbol][day].close;
       const splits = eventsAt(events, instruments, day);
@@ -129,7 +152,7 @@
       // Orders contain only prior closing information. Known split cancels the prior lot instruction.
       for (const order of queue) {
         const {symbol, side, units, signal, limit} = order;
-        if(ordinal.get(day)!==ordinal.get(signal)+1){skipped++;continue;}
+        if(order.session?.day!==day||!order.session.shared){skipped++;continue;}
         const bar = data[symbol][day];
         const volumeLimit = Math.floor((bar.volume ?? 0) * book.costs.participation / 100);
         let qty = Math.min(units, volumeLimit);
@@ -149,13 +172,14 @@
       const period = book.rebalance === 'hold' ? 'once' : book.rebalance === 'monthly' ? day.slice(0,7) :
         day.slice(0,4)+'-Q'+Math.ceil(Number(day.slice(5,7))/3);
       queue = [];
-      if (period !== bucket) {
+      if (period !== bucket && session(day,venues,calendar)?.all) {
         bucket = period;
+        const session = nextSession(day,venues,calendar);
         const plans = instruments.map(symbol => {
           const close = mark(symbol);
           const target = afford(symbol, close, net * targets[symbol], book.costs);
           const delta = target - positions[symbol];
-          return {symbol, side:delta < 0 ? 'sell' : 'buy', units:Math.abs(delta), signal:day,
+          return {symbol, side:delta < 0 ? 'sell' : 'buy', units:Math.abs(delta), signal:day, session,
             limit:close * (delta < 0 ? .9 : 1.1)};
         });
         queue = plans.filter(p => p.units && p.side === 'sell').concat(plans.filter(p => p.units && p.side === 'buy'));
@@ -167,5 +191,5 @@
     return Object.entries(w).reduce((sum,[s,n]) => sum + n * (shocks[s] ?? 0),0);
   }
   globalThis.PortfolioEngine = {BASE, startCosts, finite, positive, money, code, validDay, validCosts, tradeCosts,
-    afford, weights, allocate, sample, curveStats, risk, backtest, stress, knownSplit};
+    afford, weights, allocate, sample, curveStats, risk, backtest, stress, knownSplit, marketOf, session, nextSession};
 })();

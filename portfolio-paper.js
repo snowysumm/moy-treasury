@@ -43,7 +43,8 @@
         (r.value===null||number(r.value))&&(r.base===null||number(r.base))) &&
       Array.isArray(p.applied) && p.applied.every(x=>strings(x,100)) &&
       (p.benchmark===null||(p.benchmark&&Number.isSafeInteger(p.benchmark.units)&&p.benchmark.units>=0&&
-        number(p.benchmark.cash)&&p.benchmark.cash>=0&&e.validDay(p.benchmark.day)&&e.validCosts(p.benchmark.costs)));
+        number(p.benchmark.cash)&&p.benchmark.cash>=0&&e.validDay(p.benchmark.day)&&e.validCosts(p.benchmark.costs)&&
+        (p.benchmark.decisionAt===undefined||timestamp(p.benchmark.decisionAt))));
     if (!state||state.version!==1||!Array.isArray(state.books)||state.books.length<1||state.books.length>40||
         !state.books.every(bookOK)||new Set(state.books.map(b=>b.id)).size!==state.books.length||
         !state.books.some(b=>b.id===state.active)) throw Error('備份欄位、版本或交易格式不符');
@@ -78,34 +79,72 @@
     }
     p.applied.push(key);
   }
-  function advance(book, daily, calendars, events, clock=new Date()) {
-    const p=clone(book.paper), today=taipei(clock), orders=p.orders;
-    const latestNav=[p.nav.at(-1)?.day,...p.orders.filter(o=>o.state!=='pending').map(o=>o.day)].filter(Boolean).sort().at(-1);
-    const eligible = Object.fromEntries(Object.entries(daily).filter(([key,q])=>symbol(key)&&q&&e.validDay(q.day)&&q.day<=today));
-    const dates=[...new Set(Object.values(eligible).map(q=>q.day))].sort();
+  const aligned = p => Boolean(p.orders.length && p.benchmark?.decisionAt === p.orders[0].decidedAt);
+  const cumulative = (capital, value) => e.positive(capital) && e.finite(value) ? value/capital-1 : null;
+  function advance(book, daily, calendar, events, clock=new Date()) {
+    const p=clone(book.paper), today=taipei(clock), first=p.orders[0];
+    if (!first) return p;
+    const last=[p.nav.at(-1)?.day,...p.orders.filter(o=>o.state!=='pending').map(o=>o.day)]
+      .filter(Boolean).sort().at(-1);
+    const eligible=Object.fromEntries(Object.entries(daily).filter(([key,q])=>
+      symbol(key)&&q&&e.validDay(q.day)&&q.day<=today));
+    const pending=p.orders.filter(o=>o.state==='pending');
+    const venues = keys => [...new Set(keys.map(e.marketOf))];
+    const phase = (day, keys) => {
+      if (keys.some(s=>eligible[s]?.day>day)) return 'missed';
+      return keys.every(s=>eligible[s]?.day===day && e.positive(eligible[s].close)) ? 'ready' : 'wait';
+    };
+    const heldSymbols=()=>Object.keys(p.holdings);
+    const orderMarket=(order,dayKeys)=>venues([e.BASE,...heldSymbols(),...dayKeys,order.symbol]);
+    const groups=new Map();
+    for (const o of pending) {
+      const peers=p.orders.filter(x=>x.after===o.after).map(x=>x.symbol);
+      const next=e.nextSession(o.after,orderMarket(o,peers),calendar);
+      if(!next || next.day>today) continue;
+      if(!groups.has(next.day)) groups.set(next.day,{shared:next.shared,orders:[]});
+      groups.get(next.day).orders.push(o);
+    }
+    const markDay=eligible[e.BASE]?.day;
+    const dates=[...new Set([...groups.keys(),markDay].filter(Boolean))].sort();
     for (const day of dates) {
-      const oldEnough = !latestNav||day>=latestNav;
-      if (!oldEnough) continue;
+      const group=groups.get(day), orders=group?.orders??[];
+      const required=[...new Set([e.BASE,...heldSymbols(),...orders.map(o=>o.symbol)])];
+      const state=phase(day,required);
+      const close=(o,note)=>Object.assign(o,{state:'closed',day,
+        source:eligible[o.symbol]?.source??o.symbol.split(':')[0]+' 官方交易日曆',note});
+      if (orders.length && (state==='missed'||group.shared===false||day<(last??day))) {
+        for(const o of orders)close(o,'首個後續交易日已錯過或無法共同核對，未成交');
+        continue;
+      }
+      if (day<(last??day)||state!=='ready'||!e.session(day,venues(required),calendar)?.all) continue;
+      // A delayed market may still publish this exact session. Skip nothing until it can be verified.
+      if (orders.some(o=>!e.positive(eligible[o.symbol].turnover)) ||
+          (orders.includes(first)&&!e.positive(eligible[e.BASE].turnover))) continue;
       for (const event of events) {
         if (event.day>day) continue;
-        const previousFill = orders.some(o=>o.state==='filled'&&o.symbol===event.symbol&&o.day<event.day);
+        const previousFill=p.orders.some(o=>o.state==='filled'&&o.symbol===event.symbol&&o.day<event.day);
         if (previousFill||(event.symbol===e.BASE&&p.benchmark&&p.benchmark.day<event.day)) apply(p,event);
       }
+      // The baseline has exactly one opportunity, tied to the first original decision.
+      // A legacy comparison or a missed first session is preserved as unavailable.
+      if (!p.benchmark && orders.includes(first) &&
+          !events.some(event=>event.symbol===e.BASE&&event.day>first.after&&event.day<=day)) {
+        const baseline=eligible[e.BASE], settings=first.costs;
+        const units=e.afford(e.BASE,baseline.close,p.capital,settings);
+        const fill=units ? e.tradeCosts('buy',e.BASE,baseline.close,units,settings) : null;
+        if (fill&&fill.gross<=baseline.turnover*settings.participation/100) {
+          p.benchmark={day,units,cash:e.money(p.capital+fill.cash),costs:clone(settings),decisionAt:first.decidedAt};
+        }
+      }
       for (const o of orders) {
-        const q=eligible[o.symbol], market=o.symbol.split(':')[0];
-        if (o.state!=='pending'||q?.day!==day||day<=o.after) continue;
-        const session=calendars[market]?.find(d=>d>o.after);
-        if (!session||session>day) continue;
-        const close = note => Object.assign(o,{state:'closed',day,source:q.source,note});
-        if (session!==day) { close('首個後續交易日已錯過，未成交'); continue; }
-        if (events.some(h=>h.symbol===o.symbol&&h.day>o.after&&h.day<=day)) { close('出現公司行動，原委託失效'); continue; }
-        if (!e.positive(q.close)||!e.positive(q.turnover)) { close('缺可驗證的收盤價或成交金額'); continue; }
+        const q=eligible[o.symbol];
+        if (events.some(h=>h.symbol===o.symbol&&h.day>o.after&&h.day<=day)) { close(o,'出現公司行動，原委託失效'); continue; }
         const fill=e.tradeCosts(o.side,o.symbol,q.close,o.units,o.costs);
         if ((o.side==='buy'?fill.price>o.limit:fill.price<o.limit)||fill.gross>q.turnover*o.costs.participation/100) {
-          close('未通過限價或成交金額上限'); continue;
+          close(o,'未通過限價或成交金額上限'); continue;
         }
         const h=p.holdings[o.symbol];
-        if (p.cash+fill.cash<0||(o.side==='sell'&&(h?.units??0)<o.units)) { close('資金或持股不足'); continue; }
+        if (p.cash+fill.cash<0||(o.side==='sell'&&(h?.units??0)<o.units)) { close(o,'資金或持股不足'); continue; }
         if (o.side==='buy') p.holdings[o.symbol]={units:(h?.units??0)+o.units,cost:e.money((h?.cost??0)-fill.cash)};
         else {
           const share=h.cost*o.units/h.units;
@@ -117,24 +156,14 @@
         Object.assign(o,{state:'filled',day,source:q.source,note:'官方收盤代理價、限價及流動性門檻；非真實成交',
           fill:{...fill,quantity:o.units,observedAt:clock.toISOString()}});
       }
-      const held=Object.entries(p.holdings);
-      const valued=held.every(([s])=>eligible[s]?.day===day&&e.positive(eligible[s].close));
-      const baseline=eligible[e.BASE];
-      const usable=baseline?.day===day&&e.positive(baseline.close)&&e.positive(baseline.turnover);
-      if (!valued||!usable||!orders.some(o=>o.after<day)) continue;
-      if (!p.benchmark) {
-        const settings=orders[0]?.costs??book.costs;
-        const units=e.afford(e.BASE,baseline.close,p.capital,settings);
-        const fill=units ? e.tradeCosts('buy',e.BASE,baseline.close,units,settings) : null;
-        if (fill&&fill.gross>baseline.turnover*settings.participation/100) continue;
-        p.benchmark={day,units,cash:e.money(p.capital+(fill?.cash??0)),costs:clone(settings)};
-      }
-      const value=e.money(p.cash+held.reduce((sum,[s,h])=>sum+h.units*eligible[s].close,0));
-      const row={day,value,base:e.money(p.benchmark.cash+p.benchmark.units*baseline.close)};
+      if (day<=first.after || first.state==='pending') continue;
+      const value=e.money(p.cash+Object.entries(p.holdings).reduce((sum,[s,h])=>sum+h.units*eligible[s].close,0));
+      const base=aligned(p) ? e.money(p.benchmark.cash+p.benchmark.units*eligible[e.BASE].close) : null;
+      const row={day,value,base};
       if (p.nav.at(-1)?.day===day) p.nav[p.nav.length-1]=row;
       else p.nav.push(row);
     }
     return p;
   }
-  globalThis.PortfolioPaper={STORAGE,taipei,create,fresh,validate,read,write,blankPaper,order,advance};
+  globalThis.PortfolioPaper={STORAGE,taipei,create,fresh,validate,read,write,blankPaper,order,advance,aligned,cumulative};
 })();
