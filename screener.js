@@ -112,7 +112,7 @@
     make('p', '整理日期 ' + dataset.asOf + ' · ' + group.total + ' 檔。分母含來源沒有欄位的證券。', coverageContent);
     for (const [key, entry] of Object.entries(group.metrics)) {
       if (type === 'etf' && !['turnover','momentum','volatility'].includes(key)) continue;
-      make('p', defs[key][0] + ' · 有效 ' + entry.fresh + '（' + (100 * entry.fresh / Math.max(1, group.total)).toFixed(1) +
+      make('p', defs[key][0] + ' · 日期有效 ' + entry.fresh + '（' + (100 * entry.fresh / Math.max(1, group.total)).toFixed(1) +
         '%） · 過期或日期未知 ' + entry.stale + ' · 缺值 ' + (group.total - entry.fresh - entry.stale), coverageContent);
     }
     for (const [source, entry] of Object.entries(dataset.sources)) {
@@ -220,6 +220,10 @@
       if (!response.ok) throw Error('選股資料無法載入');
       return response.json();
     }).then(data => {
+      const now = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Taipei',
+        year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date());
+      const calendar = Object.fromEntries(now.map(part => [part.type, part.value]));
+      model.expire(data, calendar.year + '-' + calendar.month + '-' + calendar.day);
       dataset = data;
       scores = model.grade(data.instruments);
       const names = [...new Set(data.instruments.map(row => row.industry).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-TW'));

@@ -67,5 +67,17 @@
     const coverage = total ? available / total : 0;
     return {score: n >= 2 && coverage >= .6 ? sum / available : null, coverage, lacking};
   }
-  globalThis.ScreenerFactors = {grade, combine, groups, valid, id};
+  function expire(data, today) {
+    for (const instrument of data.instruments) {
+      for (const [metric, cell] of Object.entries(instrument.metrics)) {
+        if (cell[4] === 'valid' && cell[5] && cell[5] < today) {
+          cell[4] = 'stale';
+          const coverage = data.coverage[instrument.kind].metrics[metric];
+          coverage.fresh--;
+          coverage.stale++;
+        }
+      }
+    }
+  }
+  globalThis.ScreenerFactors = {grade, combine, groups, valid, id, expire};
 })();

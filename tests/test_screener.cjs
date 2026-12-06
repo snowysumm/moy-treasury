@@ -24,3 +24,15 @@ test('stale values, sparse groups, and low weighted coverage do not rank', () =>
   assert.equal(factors.combine(first, {value: 20, quality: 20, momentum: 60}).score, null);
   assert.equal(factors.combine(first, {value: 50, quality: 50}).score, 50);
 });
+
+test('an unchanged static file ages out and coverage follows', () => {
+  const r = structuredClone(rows[0]);
+  r.metrics.growth.push('2026-12-04');
+  const data = {instruments: [r], coverage: {stock: {metrics: {growth: {fresh: 1, stale: 0}}}}};
+  factors.expire(data, '2026-12-04');
+  assert.equal(factors.valid(r, 'growth'), 0);
+  factors.expire(data, '2026-12-05');
+  factors.expire(data, '2026-12-06');
+  assert.equal(factors.valid(r, 'growth'), null);
+  assert.deepEqual(data.coverage.stock.metrics.growth, {fresh: 0, stale: 1});
+});

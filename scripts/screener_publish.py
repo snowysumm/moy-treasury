@@ -1,7 +1,7 @@
 """Join validated public sources, publish dated metrics, and report coverage."""
 import argparse
 from calendar import monthrange
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from scripts.market_storage import encode, read, replace
@@ -48,7 +48,8 @@ def build(quotes, snapshots, analysis, today):
                 effective = period_end(fiscal) or (date.fromisoformat(stamp) if stamp else None)
                 # Fiscal period-end and report publication/extraction are distinct.
                 stale = effective is None or not 0 <= (today - effective).days <= AGES[feed]
-                cells[name] = [value, stamp, fiscal, sources or [market + ":" + feed], "stale" if stale else "valid"]
+                expires = (effective + timedelta(days=AGES[feed])).isoformat() if effective else None
+                cells[name] = [value, stamp, fiscal, sources or [market + ":" + feed], "stale" if stale else "valid", expires]
 
             def values(feed):
                 return pieces.get(feed, {}).get("values", {})
