@@ -1,4 +1,5 @@
 const test=require('node:test'), assert=require('node:assert/strict');
+require('../storage-safety.js');
 require('../portfolio-engine.js');
 require('../portfolio-paper.js');
 require('../workstation-core.js');

@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests
-      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --check screener.js && node --check portfolio-lab.js && node --check workstation.js && node --test tests/test_commentary.cjs tests/test_screener.cjs tests/test_portfolio.cjs tests/test_workstation.cjs
+      - run: node --check quotes.js && node --check research.js && node --check sw.js && node --check market-history.js && node --check screener.js && node --check portfolio-lab.js && node --check workstation.js && node --check workstation-core.js && node --check storage-safety.js && node --test tests/test_commentary.cjs tests/test_screener.cjs tests/test_portfolio.cjs tests/test_workstation.cjs tests/test_storage_safety.cjs
       - name: Test deployable public files
         run: |
           time -p bash scripts/stage_pages.sh site

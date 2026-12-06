@@ -167,10 +167,9 @@
       const value=backup.values[k];
       if(value!==null&&(typeof value!=='string'||!validators[k]?.(value)))throw Error('備份欄位無法驗證：'+k);
     }
-    const prev=Object.fromEntries(stores.map(k=>[k,storage.getItem(k)]));
-    const write=(k,v)=>v===null?storage.removeItem(k):storage.setItem(k,v);
-    try{for(const k of stores)write(k,backup.values[k]);}
-    catch(error){for(const k of stores)write(k,prev[k]);throw error;}
+    const safety=globalThis.MoyStorageSafety;
+    if(!safety)throw Error('資料保護機制未載入，未變更任何資料');
+    safety.replaceAll(storage,Object.fromEntries(stores.map(k=>[k,backup.values[k]])));
   }
   function backup(storage) {
     return {version:1,app:'moy-workstation',values:Object.fromEntries(stores.map(k=>[k,storage.getItem(k)]))};

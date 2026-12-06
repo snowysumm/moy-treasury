@@ -34,6 +34,10 @@
   heading.id='workstation-heading';
   para(root,'先讀市場變化，再處理提醒與風險。私人監測在開啟網站後才計算。');
   const nav=el(root,'nav');nav.setAttribute('aria-label','每日工作站');
+  if(globalThis.MoyStorageSafety?.boot==='recovered'){
+    const notice=para(root,'上次的完整備份還原沒有完成，已在載入前自動放回原始資料，未變更任何資料。');
+    notice.id='storage-safety-recovered';notice.setAttribute('role','alert');
+  }
   const status=para(root,'準備公開資料…');status.setAttribute('role','status');
   const view=el(root,'div');view.className='workstation-content';
   const option=(p,value,label)=>{
@@ -342,7 +346,10 @@
         if(confirm('要以備份取代此瀏覽器的實驗室、帳本及閱讀資料？')){
           core.restore(localStorage,parsed,validators);location.reload();
         }
-      }catch(error){status.textContent=error.message;}
+      }catch(error){
+        status.textContent=error.message;
+        if(error.state==='pending')location.reload();
+      }
       finally{upload.value='';}
     };
   }

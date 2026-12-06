@@ -47,3 +47,28 @@ class WorkstationTests(TestCase):
             self.assertEqual(read(path)["quote"]["lastSuccess"], stamp)
             self.assertEqual(read(path)["quote"]["state"], "failure")
             self.assertNotIn("history", read(path))
+
+
+class ShellGuardTests(TestCase):
+    def test_storage_recovery_is_inlined_before_every_other_script(self):
+        from scripts.portfolio_publish import install_shell
+        shell = ('<!doctype html><html><head><meta charset="utf-8"><style>a{}</style></head>'
+                 '<body><script>app()</script><script src="./quotes.js"></script></body></html>')
+        with TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index.html"
+            index.write_text(shell, encoding="utf-8")
+            install_shell(Path(tmp))
+            html = index.read_text(encoding="utf-8")
+        guard = Path("storage-safety.js").read_text(encoding="utf-8")
+        first = html.index("<script")
+        self.assertEqual(html[first:first + len("<script>") + len(guard)], "<script>" + guard)
+        self.assertLess(first, html.index("</head>"))
+        self.assertEqual(html.count("MoyStorageSafety ="), 1)
+
+    def test_shell_with_a_script_in_head_is_refused(self):
+        from scripts.portfolio_publish import install_shell
+        with TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index.html"
+            index.write_text('<html><head><script>x()</script></head><body></body></html>', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                install_shell(Path(tmp))
