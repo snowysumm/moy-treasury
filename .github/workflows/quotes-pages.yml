@@ -128,9 +128,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: python -m scripts.screener_collect
+      - name: Extend rolling public market sessions
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          mkdir -p data/screener-sessions
+          python -m scripts.screener_sessions --budget 4
       - name: Commit the snapshot if it changed
         run: |
-          git add -- data/tw-quotes.json data/research data/market-history data/screener
+          git add -- data/tw-quotes.json data/research data/market-history data/screener data/screener-sessions
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update official closing prices'
             git push origin HEAD:main

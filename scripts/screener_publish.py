@@ -7,6 +7,7 @@ from pathlib import Path
 from scripts.market_storage import encode, read, replace
 from scripts.screener_collect import FEEDS, ROOT
 from scripts.update_quotes import TAIPEI
+from scripts.screener_sessions import ROOT as SESSION_ROOT, make_stats
 
 AGES = {"revenue": 65, "income": 155, "balance": 155, "valuation": 7, "trading": 7,
         "history": 7, "profile": 45}
@@ -26,7 +27,8 @@ def ratio(n, d):
     return 100 * n / d if n is not None and d is not None and d > 0 else None
 
 
-def build(quotes, snapshots, analysis, today, updates=None):
+def build(quotes, snapshots, analysis, today, updates=None, short=None):
+    short = short or {}
     instruments = []
     source_info = {}
     for market, group in quotes["markets"].items():
@@ -34,6 +36,9 @@ def build(quotes, snapshots, analysis, today, updates=None):
         for name, url in FEEDS[market].items():
             data = feeds.get(name, {})
             source_info[market + ":" + name] = {"url": data.get("source", url), "retrieved": data.get("retrieved"), "rows": len(data.get("rows", {})), "update": (updates or {}).get(market + ":" + name)}
+        venue = short.get("markets", {}).get(market, {})
+        if venue:
+            source_info[market + ":sessions"] = {"url": venue["source"], "retrieved": venue["last"], "rows": venue["reports"]}
         source_info[market + ":history"] = {"url": "./data/market/analysis.json", "retrieved": analysis.get("publishedAt")}
         for code, quote in group["securities"].items():
             is_etf = code.startswith("00")
@@ -81,9 +86,16 @@ def build(quotes, snapshots, analysis, today, updates=None):
             if turnover is not None and turnover >= 0:
                 cell("turnover", turnover, "trading")
             hist = analysis.get("records", {}).get(market + ":" + code, {})
-            for field, source in (("momentum", "relative"), ("volatility", "volatility")):
-                if hist.get("asOf") and hist.get(source) is not None:
-                    cell(field, 100 * hist[source], "history", {"date": hist["asOf"]})
+            bulk = short.get("records", {}).get(market + ":" + code, {})
+            if venue.get("contiguous", 0) >= 21:
+                history, origin, basis, relative = bulk, "sessions", short["basis"], "momentum"
+            else:
+                history, origin, basis, relative = hist, "history", "legacy-verified-splits", "relative"
+            for field, source in (("momentum", relative), ("volatility", "volatility")):
+                if history.get("asOf") and history.get(source) is not None:
+                    cell(field, 100 * history[source], "history", {"date": history["asOf"]},
+                         [market + ":" + origin])
+                    cells[field].extend([basis, history.get("start")])
             classification = pieces.get("revenue", {}).get("industry") or pieces.get("profile", {}).get("industry")
             instruments.append({"code": code, "name": quote["name"], "market": market,
                                 "kind": "etf" if is_etf else "stock", "industry": classification if not is_etf else None,
@@ -95,7 +107,7 @@ def build(quotes, snapshots, analysis, today, updates=None):
             m: {"fresh": sum(r["metrics"].get(m, [None] * 5)[4] == "valid" for r in members),
                 "stale": sum(r["metrics"].get(m, [None] * 5)[4] == "stale" for r in members)}
             for m in METRICS}}
-    return {"version": 1, "asOf": today.isoformat(), "coverage": coverage, "sources": source_info, "instruments": instruments}
+    return {"version": 1, "asOf": today.isoformat(), "coverage": coverage, "sources": source_info, "rollingSessions": short.get("markets", {}), "instruments": instruments}
 
 
 def main():
@@ -105,8 +117,10 @@ def main():
     base = args.site / "data"
     sources = {m: {feed: read(ROOT / m / (feed + ".json"), {}) for feed in names}
                for m, names in FEEDS.items()}
-    result = build(read(base / "tw-quotes.json"), sources, read(base / "market/analysis.json", {}),
-                   datetime.now(TAIPEI).date(), read(ROOT / "status.json", {}))
+    quotes = read(base / "tw-quotes.json")
+    result = build(quotes, sources, read(base / "market/analysis.json", {}),
+                   datetime.now(TAIPEI).date(), read(ROOT / "status.json", {}), make_stats(SESSION_ROOT, quotes))
+    print("Rolling official sessions:", result["rollingSessions"], flush=True)
     replace(base / "screener.json", encode(result))
     import json
     print("Screener coverage:", json.dumps(result["coverage"]), flush=True)

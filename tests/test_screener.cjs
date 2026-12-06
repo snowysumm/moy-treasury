@@ -71,3 +71,17 @@ test('weighted summary exposes the actual components and missing enabled factors
   assert.equal(score.available, 80);
   assert.equal(score.score, 37.5);
 });
+
+test('unadjusted rolling reports do not join the legacy adjusted cohort', () => {
+  const records = rows.map((original, i) => {
+    const row = structuredClone(original);
+    row.metrics.momentum = [i, '2026-12-04', null, [], 'valid', '2026-12-12',
+      i === 0 ? 'legacy-verified-splits' : 'raw-close-unadjusted', '2026-11-06'];
+    return row;
+  });
+  const grouped = factors.grade(records);
+  assert.equal(grouped.get('TWSE:0').momentum, undefined);
+  assert.equal(grouped.get('TWSE:4').momentum, undefined);
+  records[0].metrics.momentum[6] = 'raw-close-unadjusted';
+  assert.equal(factors.grade(records).get('TWSE:4').momentum.score, 100);
+});

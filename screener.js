@@ -23,7 +23,7 @@
     yield: ['殖利率', '官方股票現金股利相對於股價的百分比。', '將一年的分配和買入價格相比。', '過去分配可能調整，不能套用至 ETF。'],
     cap: ['估算市值', '官方收盤價 × 公司基本資料所列普通股數（元）。日期採兩者較早。', '估算所有同類股份按收盤價合計多少。', '不同股別、資料時間差及交易幣別會影響估算。'],
     turnover: ['單日成交金額', '官方交易日成交金額（元）。', '比起只數買家，也看當日總交易金額。', '無法保證較大委託能以相同價格成交。'],
-    momentum: ['20 期相對價格報酬', '近 20 個共同交易區間，標的價格報酬減 0050 價格報酬（百分點）。', '兩條通勤路線從同一日期起算，看看過去哪條較快。', '僅有研究名單具歷史資料；未反映股利或未確認公司行動。'],
+    momentum: ['20 期相對價格報酬', '近 20 個共同交易區間，標的價格報酬減 0050 價格報酬（百分點）。', '兩條通勤路線從同一日期起算，看看過去哪條較快。', '整市場指標使用原始收盤價；公司行動可能影響價格，未反映股利再投入。'],
     volatility: ['歷史波動率', '20 日對數報酬的標準差 × √252，以年化百分比表示。', '像比較每天氣溫跳動的幅度。', '衡量過去起伏，無法預測方向或最大損失。']
   };
   const format = value => Number.isFinite(value) ? value.toLocaleString('zh-TW', {maximumFractionDigits: 2}) : '—';
@@ -109,11 +109,17 @@
   function coverageFor(type) {
     coverageContent.replaceChildren();
     const group = dataset.coverage[type];
+    if (type === 'stock') make('p', 'ROE 來源查核：E 點通可查官方比率；已驗證的年度 CSV 缺可核對財報期別，未併入季報排名。', coverageContent);
     make('p', '整理日期 ' + dataset.asOf + ' · ' + group.total + ' 檔。分母含來源沒有欄位的證券。', coverageContent);
     for (const [key, entry] of Object.entries(group.metrics)) {
       if (type === 'etf' && !['turnover','momentum','volatility'].includes(key)) continue;
       make('p', defs[key][0] + ' · 日期有效 ' + entry.fresh + '（' + (100 * entry.fresh / Math.max(1, group.total)).toFixed(1) +
         '%） · 過期或日期未知 ' + entry.stale + ' · 缺值 ' + (group.total - entry.fresh - entry.stale), coverageContent);
+    }
+
+    for (const [market, info] of Object.entries(dataset.rollingSessions ?? {})) {
+      make('p', market + ' 整市場日報 ' + info.reports + '/60 · ' + (info.first ?? '—') +
+        ' ～ ' + (info.last ?? '—') + ' · 末端連續可核對 ' + info.contiguous + ' 日', coverageContent);
     }
     for (const [source, entry] of Object.entries(dataset.sources)) {
       const p = make('p', source + ' · 擷取 ' + (entry.retrieved ?? '尚無') + ' · ', coverageContent);
@@ -152,6 +158,8 @@
       const cell = row.metrics[name];
       const line = make('p', defs[name][0] + ' · ' + (cell ? format(cell[0]) + ' · ' + (cell[2] ?? '') + ' ' +
         (cell[1] ?? '來源日期未知') + (cell[4] === 'stale' ? ' · 已過期／日期未確認' : '') : '缺值'), data);
+      if (cell?.[6] === 'raw-close-unadjusted') make('span', ' · 原始收盤（未還原）' + (cell[7] ? ' · 起始 ' + cell[7] : ''), line);
+      if (cell?.[6] === 'legacy-verified-splits') make('span', ' · 研究名單已知分割調整口徑', line);
       for (const source of cell?.[3] ?? []) if (dataset.sources[source]) {
         make('a', ' ' + source, line).href = dataset.sources[source].url;
       }

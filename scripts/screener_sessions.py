@@ -132,7 +132,7 @@ def observations(root, market, end):
 
 
 def make_stats(root, quotes):
-    result = {"markets": {}, "records": {}, "basis": "raw-including-distributions-and-other-actions"}
+    result = {"markets": {}, "records": {}, "basis": "raw-close-unadjusted"}
     sessions = {}
     for market, item in quotes["markets"].items():
         end = item["tradeDate"]
@@ -152,6 +152,7 @@ def make_stats(root, quotes):
             continue
         days = list(book)
         benchmark = [reference.get(day, {}).get("0050") for day in days]
+        benchmark_ok = None not in benchmark and all(abs(log(b / a)) < log(1.3) for a, b in zip(benchmark, benchmark[1:]))
         for code in quotes["markets"][market]["securities"]:
             series = [book[day].get(code) for day in days]
             if None in series:
@@ -159,7 +160,7 @@ def make_stats(root, quotes):
             returns = [log(b / a) for a, b in zip(series, series[1:])]
             if any(abs(r) >= log(1.3) for r in returns):
                 continue
-            momentum = None if None in benchmark else series[-1] / series[0] - benchmark[-1] / benchmark[0]
+            momentum = series[-1] / series[0] - benchmark[-1] / benchmark[0] if benchmark_ok else None
             result["records"][market + ":" + code] = {"asOf": days[-1], "start": days[0], "momentum": momentum,
                                                        "volatility": pstdev(returns) * sqrt(252)}
     return result

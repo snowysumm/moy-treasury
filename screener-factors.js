@@ -40,10 +40,13 @@
           for (const row of members) {
             const value = valid(row, name), period = comparisonPeriod(row, name);
             if (value === null || !period) continue;
-            if (!periods.has(period)) periods.set(period, []);
-            periods.get(period).push([id(row), value]);
+            const basis = ['momentum', 'volatility'].includes(name) ? row.metrics[name][6] ?? 'legacy' : '';
+            const start = ['momentum', 'volatility'].includes(name) ? row.metrics[name][7] ?? '' : '';
+            const group = JSON.stringify([period, basis, start]);
+            if (!periods.has(group)) periods.set(group, {period, pool: []});
+            periods.get(group).pool.push([id(row), value]);
           }
-          for (const [period, pool] of periods) {
+          for (const {period, pool} of periods.values()) {
             if (pool.length < 5) continue;
             pool.sort((a, b) => direction * (a[1] - b[1]));
             for (let first = 0; first < pool.length;) {
