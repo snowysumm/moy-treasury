@@ -72,6 +72,8 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await screener.getByLabel('代號或名稱').fill('2330');
       await screener.getByRole('button', {name:'套用篩選'}).click();
       await screener.getByRole('heading', {name:/2330 台積電/}).waitFor();
+      await screener.getByText(/本次總分使用|可用因子（未達總分門檻）/).waitFor();
+      await screener.getByText('有效因子、成分或期別不同時，分數不完全可比。').waitFor();
       await screener.getByRole('button', {name:'加入本機觀察'}).click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('moy-screener-watch-v1'))), ['TWSE:2330']);
       await screener.getByLabel('代號或名稱').fill('2881');

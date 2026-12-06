@@ -1,6 +1,7 @@
 """Fetch and normalize free exchange snapshots. Each feed stays independently recoverable."""
 import argparse
 import csv
+from calendar import monthrange
 from io import StringIO
 from urllib.request import urlopen
 from datetime import date, datetime
@@ -77,6 +78,50 @@ def period(row, kind):
     return None
 
 
+FISCAL = {"revenue", "income", "balance"}
+MIN_VALID = {
+    "revenue": {"revenue": .85, "growth": .80},
+    "income": {"eps": .75, "sales": .70, "gross": .65, "net": .65},
+    "balance": {"assets": .80, "liabilities": .80, "equity": .65},
+    "valuation": {"pe": .40, "pb": .75, "yield": .45},
+    "profile": {"shares": .75},
+    "trading": {"turnover": .85, "close": .80},
+}
+
+
+def fiscal_end(value):
+    if not value:
+        return None
+    year, part = value.split("-")
+    month = int(part[1:]) * 3 if part.startswith("Q") else int(part)
+    year = int(year)
+    return date(year, month, monthrange(year, month)[1]).isoformat()
+
+
+def indicator_count(rows, kind, field):
+    return sum(field in row["values"] and bool(row["date"]) and
+               (kind not in FISCAL or bool(row["period"])) for row in rows.values())
+
+
+def validate_refresh(kind, current, prior, active):
+    """Check per-column coverage, metadata and regressions before replacing a feed."""
+    if not current:
+        raise ValueError("empty normalized feed")
+    older = {code: row for code, row in prior.items() if code in active}
+    if len(current) < .85 * len(older):
+        raise ValueError("issuer coverage fell below 85% of last valid response")
+    for field, floor in MIN_VALID[kind].items():
+        received = indicator_count(current, kind, field)
+        previous = indicator_count(older, kind, field)
+        if received < floor * len(current) or received < .90 * previous:
+            raise ValueError(f"{field}: valid dated/period coverage regressed ({received}, previous {previous})")
+    for code, row in current.items():
+        old = older.get(code, {})
+        for field in ("date", "period"):
+            if old.get(field) and row.get(field) and row[field] < old[field]:
+                raise ValueError(f"{code}: official {field} moved backwards")
+
+
 def normalize(rows, kind, today, active, minimum=100):
     if not isinstance(rows, list):
         raise ValueError("official response is not a list")
@@ -93,7 +138,12 @@ def normalize(rows, kind, today, active, minimum=100):
         metrics = {key: number for key, keys in FIELDS[kind].items()
                    if (number := numerical(pick(row, keys))) is not None}
         cat = pick(row, ("產業別", "Industry"))
-        data[code] = {"date": stamp, "period": period(row, kind), "values": metrics}
+        fiscal = period(row, kind)
+        if fiscal and fiscal_end(fiscal) > today:
+            raise ValueError("future source period")
+        if fiscal and stamp and fiscal_end(fiscal) > stamp:
+            raise ValueError("report date precedes fiscal period-end")
+        data[code] = {"date": stamp, "period": fiscal, "values": metrics}
         if cat is not None:
             data[code]["industry"] = str(cat).strip()
         if kind == "profile":
@@ -115,20 +165,17 @@ def fetch_profile_csv(url):
 
 
 def collect(root, quotes, today, fetch=get):
+    status_path = root / "status.json"
+    status = read(status_path, {})
     for market, feeds in FEEDS.items():
         active = quotes["markets"][market]["securities"]
         for name, url in feeds.items():
             path = root / market / (name + ".json")
             prior = read(path, {})
+            status_key = market + ":" + name
             try:
                 current = normalize(fetch_profile_csv(url) if url.endswith('.csv') and fetch is get else fetch(url), name, today, active)
-                if prior and len(current) < .85 * len(prior["rows"]):
-                    raise ValueError("coverage fell below 85% of last valid response")
-                for code, row in current.items():
-                    old = prior.get("rows", {}).get(code, {})
-                    if ((old.get("date") and row["date"] and old["date"] > row["date"]) or
-                        (old.get("period") and row["period"] and old["period"] > row["period"])):
-                        raise ValueError("provider returned an older date or period")
+                validate_refresh(name, current, prior.get("rows", {}), active)
                 periods = dict(prior.get("yearEndEquity", {}))
                 if name == "balance":
                     for code, row in current.items():
@@ -137,11 +184,16 @@ def collect(root, quotes, today, fetch=get):
                         if end and end.endswith("-Q4") and equity is not None:
                             periods.setdefault(end[:4], {})[code] = equity
                 snapshot = {"source": url, "rows": current, "yearEndEquity": periods}
-                if any(prior.get(k) != v for k, v in snapshot.items()):
+                changed = any(prior.get(k) != v for k, v in snapshot.items())
+                if changed:
                     replace(path, encode({**snapshot, "retrieved": today}))
+                status[status_key] = {"state": "updated" if changed else "unchanged", "attemptedAt": today}
                 print(market, name, len(current), sorted({key for row in current.values() for key in row["values"]}), flush=True)
             except (OSError, ValueError, KeyError, TypeError) as error:
-                print(market, name, "retaining last validated feed:", error, flush=True)
+                status[status_key] = {"state": "retained" if prior.get("rows") else "unavailable",
+                                      "attemptedAt": today, "reason": str(error)[:160]}
+                print(market, name, status[status_key]["state"], error, flush=True)
+            replace(status_path, encode(status))
 
 
 def main():

@@ -4,8 +4,8 @@ require('../screener-factors.js');
 const factors = globalThis.ScreenerFactors;
 const rows = [1, 2, 2, 4, 5].map((v, i) => ({
   market: 'TWSE', code: String(i), industry: '測試', kind: 'stock',
-  metrics: {pe: [v, null, null, [], 'valid'], pb: [v, null, null, [], 'valid'],
-    growth: [i, null, null, [], 'valid'], margin: [i, null, null, [], 'valid']}
+  metrics: {pe: [v, '2026-12-04', null, [], 'valid'], pb: [v, '2026-12-04', null, [], 'valid'],
+    growth: [i, '2026-12-05', '2026-10', [], 'valid'], margin: [i, '2026-12-05', '2026-Q3', [], 'valid']}
 }));
 test('ranks directions, ties and same industry only', () => {
   const result = factors.grade([...rows, {...rows[0], industry:'獨立',code:'另'}]);
@@ -35,4 +35,39 @@ test('an unchanged static file ages out and coverage follows', () => {
   factors.expire(data, '2026-12-06');
   assert.equal(factors.valid(r, 'growth'), null);
   assert.deepEqual(data.coverage.stock.metrics.growth, {fresh: 0, stale: 1});
+});
+
+test('month, quarter and trading-date cohorts are never mixed', () => {
+  const otherPeriods = rows.map(source => {
+    const row = structuredClone(source);
+    row.code = 'B' + row.code;
+    row.metrics.growth[0] += 1000;
+    row.metrics.growth[2] = '2026-11';
+    row.metrics.margin[0] += 1000;
+    row.metrics.margin[2] = '2026-Q2';
+    row.metrics.pe[1] = row.metrics.pb[1] = '2026-12-03';
+    return row;
+  });
+  const unknown = structuredClone(rows[0]);
+  unknown.code = 'unknown';
+  unknown.metrics.growth[2] = null;
+  unknown.metrics.margin[2] = null;
+  let result = factors.grade([...rows, ...otherPeriods, unknown]);
+  assert.equal(result.get('TWSE:4').growth.score, 100);
+  assert.equal(result.get('TWSE:4').quality.parts.margin.n, 5);
+  assert.equal(result.get('TWSE:0').growth.parts.growth.period, '2026-10');
+  assert.equal(result.get('TWSE:B4').quality.parts.margin.period, '2026-Q2');
+  assert.equal(result.get('TWSE:B1').value.parts.pe.n, 5);
+  assert.equal(result.get('TWSE:unknown').growth, undefined);
+  result = factors.grade([...rows.slice(0, 4), ...otherPeriods]);
+  assert.equal(result.get('TWSE:0').growth, undefined, 'other month cannot satisfy minimum peers');
+  assert.equal(result.get('TWSE:0').quality, undefined, 'other quarter cannot satisfy minimum peers');
+});
+
+test('weighted summary exposes the actual components and missing enabled factors', () => {
+  const score = factors.combine(factors.grade(rows).get('TWSE:0'), {value: 30, quality: 50, momentum: 20});
+  assert.deepEqual(score.used, [{key:'value', weight:30, parts:['pe','pb']}, {key:'quality', weight:50, parts:['margin']}]);
+  assert.deepEqual(score.lacking, ['momentum']);
+  assert.equal(score.available, 80);
+  assert.equal(score.score, 37.5);
 });

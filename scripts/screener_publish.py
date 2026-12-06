@@ -26,14 +26,14 @@ def ratio(n, d):
     return 100 * n / d if n is not None and d is not None and d > 0 else None
 
 
-def build(quotes, snapshots, analysis, today):
+def build(quotes, snapshots, analysis, today, updates=None):
     instruments = []
     source_info = {}
     for market, group in quotes["markets"].items():
         feeds = snapshots.get(market, {})
         for name, url in FEEDS[market].items():
             data = feeds.get(name, {})
-            source_info[market + ":" + name] = {"url": data.get("source", url), "retrieved": data.get("retrieved"), "rows": len(data.get("rows", {}))}
+            source_info[market + ":" + name] = {"url": data.get("source", url), "retrieved": data.get("retrieved"), "rows": len(data.get("rows", {})), "update": (updates or {}).get(market + ":" + name)}
         source_info[market + ":history"] = {"url": "./data/market/analysis.json", "retrieved": analysis.get("publishedAt")}
         for code, quote in group["securities"].items():
             is_etf = code.startswith("00")
@@ -45,7 +45,7 @@ def build(quotes, snapshots, analysis, today):
                     return
                 raw = raw if raw is not None else pieces.get(feed, {})
                 stamp, fiscal = raw.get("date"), raw.get("period")
-                effective = period_end(fiscal) or (date.fromisoformat(stamp) if stamp else None)
+                effective = (period_end(fiscal) if feed in {"revenue", "income", "balance"} else date.fromisoformat(stamp)) if stamp else None
                 # Fiscal period-end and report publication/extraction are distinct.
                 stale = effective is None or not 0 <= (today - effective).days <= AGES[feed]
                 expires = (effective + timedelta(days=AGES[feed])).isoformat() if effective else None
@@ -106,7 +106,7 @@ def main():
     sources = {m: {feed: read(ROOT / m / (feed + ".json"), {}) for feed in names}
                for m, names in FEEDS.items()}
     result = build(read(base / "tw-quotes.json"), sources, read(base / "market/analysis.json", {}),
-                   datetime.now(TAIPEI).date())
+                   datetime.now(TAIPEI).date(), read(ROOT / "status.json", {}))
     replace(base / "screener.json", encode(result))
     import json
     print("Screener coverage:", json.dumps(result["coverage"]), flush=True)

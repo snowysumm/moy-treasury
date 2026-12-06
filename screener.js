@@ -51,7 +51,7 @@
   filter.className = 'primary';
   const settings = make('details');
   make('summary', '因子公式與權重', settings);
-  make('p', '先在同產業內對各有效值排名。每個指標至少需五家公司，百分位＝同順位平均名次 ÷（樣本數 − 1）× 100（名次從 0 起算，較佳方向分數較高）。因子用可用成分的算術平均；價值至少有兩項。綜合分數＝各可用因子（分數 × 權重）合計 ÷ 可用權重合計。至少兩個因子可用且涵蓋指定總權重的 60% 才計分。', settings);
+  make('p', '先在同產業及同一期別內對各有效值排名。財報比同一季度、營收比同一月份、價量及估值比同一交易日。每個指標至少需五家公司，百分位＝同順位平均名次 ÷（樣本數 − 1）× 100（名次從 0 起算，較佳方向分數較高）。因子用可用成分的算術平均；價值至少有兩項。綜合分數＝各可用因子（分數 × 權重）合計 ÷ 可用權重合計。至少兩個因子可用且涵蓋指定總權重的 60% 才計分。有效因子、成分或比較期別不同的分數不完全可比。', settings);
   const weightArea = make('div', null, settings);
   weightArea.className = 'screener-grid';
   const weights = {};
@@ -118,6 +118,11 @@
     for (const [source, entry] of Object.entries(dataset.sources)) {
       const p = make('p', source + ' · 擷取 ' + (entry.retrieved ?? '尚無') + ' · ', coverageContent);
       make('a', '資料來源', p).href = entry.url;
+      const update = entry.update;
+      const statusLabels = {updated: '更新成功', unchanged: '驗證成功，資料無變動',
+        retained: '更新失敗，保留最後有效快照', unavailable: '更新失敗，尚無有效快照'};
+      if (update) make('span', ' · ' + statusLabels[update.state] + '（' + update.attemptedAt + '）' +
+        (update.reason ? ' · ' + update.reason : ''), p);
     }
   }
 
@@ -131,6 +136,14 @@
     if (row.kind === 'stock') {
       make('p', '研究排序分數 ' + format(summary.score) + ' · 權重覆蓋 ' + format(summary.coverage * 100) + '%' +
         (summary.lacking.length ? ' · 資料不足：' + summary.lacking.map(k => model.groups[k].label).join('、') : ''), entry);
+      const used = summary.used.map(part => model.groups[part.key].label + '（' +
+        part.parts.map(name => defs[name][0]).join('、') + '；占可用權重 ' +
+        format(100 * part.weight / summary.available) + '%）');
+      make('p', (summary.score == null ? '可用因子（未達總分門檻）：' : '本次總分使用：') +
+        (used.join('；') || '無'), entry);
+      if (summary.lacking.length) make('p', '已選權重但缺少有效同業分數：' +
+        summary.lacking.map(key => model.groups[key].label).join('、') + '。', entry);
+      make('p', '有效因子、成分或期別不同時，分數不完全可比。', entry);
     }
     const data = make('details', null, entry);
     make('summary', '專業數值與各項分數來源', data);
@@ -145,7 +158,7 @@
     }
     for (const [factor, info] of Object.entries(factors)) {
       make('p', model.groups[factor].label + ' ' + format(info.score) + ' · ' +
-        Object.entries(info.parts).map(([name, value]) => defs[name][0] + ' ' + format(value.score) + '（同業 ' + value.n + ' 檔）').join('；'), data);
+        Object.entries(info.parts).map(([name, value]) => defs[name][0] + ' ' + format(value.score) + '（' + value.period + ' · 同業 ' + value.n + ' 檔）').join('；'), data);
     }
     const top = Object.entries(factors).sort((a, b) => b[1].score - a[1].score)[0];
     const qualified = chosen.length ? '符合已選門檻：' + chosen.map(rule => defs[rule.key][0]).join('、') + '。' : '符合目前市場、類型及搜尋條件。';
