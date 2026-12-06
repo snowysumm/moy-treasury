@@ -99,6 +99,14 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await lab.getByLabel('資料範圍').selectOption('research');
       await lab.getByRole('button',{name:'執行歷史分析'}).click();
       await lab.getByRole('img',{name:'累積資產（NT$）'}).waitFor();
+      await lab.getByRole('button',{name:'新建組合'}).click();
+      await lab.getByRole('button',{name:'從本機觀察名單加入'}).click();
+      await lab.getByText(/TWSE:2330 台積電/).first().waitFor();
+      await lab.getByLabel('比較另一組合').selectOption({label:'瀏覽器測試組合'});
+      await lab.getByRole('button',{name:'執行歷史分析'}).click();
+      await lab.getByRole('img',{name:'累積資產（NT$）'}).waitFor();
+      await lab.getByRole('cell',{name:'0050（瀏覽器測試組合 的同期基準）',exact:true}).waitFor();
+      await lab.getByLabel('目前組合').selectOption({label:'瀏覽器測試組合'});
       await lab.getByLabel('模擬限價 NT$').fill('100');
       await lab.getByLabel('決策理由').fill('測試本機委託');
       await lab.getByRole('button',{name:'記錄模擬委託'}).click();
@@ -106,6 +114,16 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       const labKey='moy-portfolio-lab-v1';
       const labState=await page.evaluate(key=>localStorage.getItem(key),labKey);
       assert.ok(labState.includes('瀏覽器測試組合'));
+      const exported=page.waitForEvent('download');
+      await lab.getByRole('button',{name:'匯出實驗室備份'}).click();
+      const backup=await exported;
+      assert.equal(backup.suggestedFilename(),'moy-portfolio-lab.json');
+      await lab.getByLabel('組合名稱').fill('備份前比較組合');
+      await lab.getByLabel('組合名稱').press('Tab');
+      page.once('dialog', dialog=>dialog.accept());
+      await lab.getByLabel('匯入實驗室備份').setInputFiles(await backup.path());
+      await lab.getByText('實驗室備份已還原。').waitFor();
+      assert.equal(await page.evaluate(key=>localStorage.getItem(key),labKey),labState);
       await page.getByLabel('閱讀模式').selectOption('professional');
       assert.equal(await book.locator('.moy-commentary').first().isVisible(), false);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -120,7 +138,7 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('moy-screener-watch-v1'))), ['TWSE:2330']);
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),labKey),labState);
       assert.deepEqual(errors, []);
-      console.log('PASS', width, 'catalog, case normalization, lazy partitions, 0050, mode, private storage, PWA');
+      console.log('PASS', width, 'catalog, case normalization, lazy partitions, 0050, portfolio comparison, paper, backup, mode, private storage, PWA');
       await ctx.close();
     }
   } finally { await browser.close(); }

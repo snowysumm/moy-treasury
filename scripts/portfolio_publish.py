@@ -1,6 +1,7 @@
 """Package public rolling closes for the local-only portfolio tools."""
 import argparse
 import gzip
+import math
 from pathlib import Path
 
 from scripts.market_storage import encode, read, replace
@@ -36,7 +37,16 @@ def build(site, source=ROOT):
         filename = market + ".json.gz"
         data = gzip.compress(encode(frame), compresslevel=6, mtime=0)
         replace(root / filename, data)
+        eligible = quotes["markets"][market]["securities"]
+        seen = set()
+        observations = 0
+        for rows in frame.values():
+            valid = {code for code, close in rows.items() if code in eligible
+                     and type(close) in (int, float) and math.isfinite(close) and close > 0}
+            seen.update(valid)
+            observations += len(valid)
         catalog[market] = {"count": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
+                           "securities": len(seen), "listedInCatalog": len(eligible), "observations": observations,
                            "bytes": len(data), "file": filename}
     replace(root / "index.json", encode({"version": 1, "basis": "raw-close", "markets": catalog}))
     print("Portfolio rolling coverage:", catalog)

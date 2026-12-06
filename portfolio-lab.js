@@ -290,7 +290,7 @@
   function chart(parent,label,series,key){
     el('h4',label,parent);
     const canvas=el('canvas',null,parent);canvas.setAttribute('role','img');canvas.setAttribute('aria-label',label);
-    const color=['#67462f','#246754','#a37622'];
+    const colors=['#67462f','#246754','#986b17','#655087'];
     const draw=()=>{
       const width=canvas.clientWidth,height=175;if(width<70)return;
       const zoom=Math.min(2,devicePixelRatio||1);
@@ -302,7 +302,7 @@
       c.fillStyle='#554a3b'; const labelOf=key==='value'?dollars:pc;
       c.fillText(labelOf(hi),3,15);c.fillText(labelOf(lo),3,151);
       for(const [idx, item] of series.entries()){
-        c.strokeStyle=color[idx];c.beginPath();
+        c.strokeStyle=colors[idx];c.beginPath();
         item.points.forEach((p,i)=>{
           const x=68+(width-81)*i/Math.max(1,item.points.length-1);
           if(i)c.lineTo(x,y(p[key]));else c.moveTo(x,y(p[key]));
@@ -312,7 +312,7 @@
       c.fillText(series[0].points.at(-1).day,Math.max(68,width-69),171);
     };
     const observer=new ResizeObserver(draw);observer.observe(canvas);charts.push(observer);
-    el('p',series.map((s,i)=>['棕色','綠色','金色'][i]+' '+s.name).join(' · '),parent);
+    el('p',series.map((s,i)=>['棕色','綠色','金色','紫色'][i]+' '+s.name).join(' · '),parent);
   }
   function describeRisk(result,w,out,shock,meta){
     const dates=result.days;
@@ -366,15 +366,19 @@
         el('h3','事後選定組合的歷史情境分析',hist);
         el('p','訊號日收盤後才決定股數與限價；下一共同交易日依收盤代理、成交量上限與資金條件試算。缺量、越限或資金不足會縮量或不成交。以期末標價，不假設賣出。',hist);
         const sims=all.map((entry,i)=>e.backtest(result.days,data,events,weightList[i],entry,dates));
-        const base=e.backtest(result.days,data,events,{[e.BASE]:1-book.reserve/100},{...book,rebalance:'hold'},dates);
-        const curves=sims.map((s,i)=>({name:all[i].name,points:s.stats.track}));
-        curves.push({name:'0050（與目前組合同本金、現金比例及成本設定；買入持有）',points:base.stats.track});
+        const comparison=all.flatMap((entry,i)=>{
+          const baseline=e.backtest(result.days,data,events,{[e.BASE]:1-entry.reserve/100},
+            {...entry,rebalance:'hold'},dates);
+          return [{name:entry.name,outcome:sims[i]},{name:'0050（'+entry.name+' 的同期基準）',outcome:baseline}];
+        });
+        el('p','每組以自身本金、保留現金比例與成本設定建立 0050 買入持有基準。',hist);
+        const curves=comparison.map(({name,outcome})=>({name,points:outcome.stats.track}));
         chart(hist,'累積資產（NT$）',curves,'value');chart(hist,'相對資產高點回撤',curves,'drawdown');
-        const rows=[...sims,base].map((s,i)=>[i<all.length?all[i].name:'0050',pc(s.stats.return),pc(s.stats.drawdown),pc(s.stats.volatility),
+        const rows=comparison.map(({name,outcome:s})=>[name,pc(s.stats.return),pc(s.stats.drawdown),pc(s.stats.volatility),
           numeric(s.stats.sharpe),s.trades.length,s.skipped,s.pending]);
         table(hist,['組合','成本後報酬','最大回撤','年化波動率','夏普','已成交','未成交／縮量','最後未執行'],rows);
-        for(const [i,sim] of [...sims,base].entries()){
-          const log=collapse((all[i]?.name??'0050')+' 交易明細',hist);
+        for(const {name,outcome:sim} of comparison){
+          const log=collapse(name+' 交易明細',hist);
           table(log,['信號日','成交日','標的','方向','股數','代理成交價','手續費','證交稅'],
             sim.trades.map(t=>[t.signal,t.day,t.symbol,t.side==='buy'?'買入':'賣出',t.quantity,dollars(t.price),dollars(t.fee),dollars(t.tax)]));
         }
