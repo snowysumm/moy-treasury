@@ -1,0 +1,11 @@
+.workstation nav,.workstation-form{display:flex;gap:.55rem;flex-wrap:wrap;align-items:end}
+.workstation nav{margin:1rem 0}.workstation nav button[aria-pressed="true"]{background:#563c2c;color:#fff8e9}
+.workstation .workstation-content{display:grid;gap:.5rem;min-width:0}
+.workstation .workstation-content p,.workstation-context{margin:.35rem 0;overflow-wrap:anywhere}
+.workstation .workstation-form label{flex:1 1 11rem;min-width:0}
+.workstation .workstation-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
+.workstation .workstation-scroll{max-width:100%;overflow-x:auto}
+.workstation button{max-width:100%}.workstation table{width:100%}
+.workstation .workstation-content section{border-bottom:1px solid #d9c69b;padding-bottom:.75rem}
+.workstation [role="status"]{font-size:.9rem;color:#664c32}
+.workstation .moy-commentary{margin:.65rem 0}

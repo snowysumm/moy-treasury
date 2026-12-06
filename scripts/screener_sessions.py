@@ -21,7 +21,7 @@ CODE_FIELDS = {"證券代號", "股票代號", "代號"}
 CLOSE_FIELDS = {"收盤價", "收盤"}
 
 
-def parse(payload, market, day, floor=None):
+def parse(payload, market, day, floor=None, turnover=None):
     if not isinstance(payload, dict):
         raise ValueError("invalid market report")
     tables = payload.get("tables", [])
@@ -35,12 +35,14 @@ def parse(payload, market, day, floor=None):
         codes = [i for i, f in enumerate(fields) if f in CODE_FIELDS]
         closes = [i for i, f in enumerate(fields) if f in CLOSE_FIELDS]
         if len(codes) == len(closes) == 1:
-            matches.append((table.get("data") or [], codes[0], closes[0]))
+            money = [i for i, f in enumerate(fields) if f in {"成交金額", "成交金額(元)", "成交金額（元）"}]
+            matches.append((table.get("data") or [], codes[0], closes[0], money[0] if len(money) == 1 else None))
     if not any(t.get("data") for t in tables) and NO_REPORT.search(str(payload.get("stat", ""))):
         return None
     if len(matches) != 1:
         raise ValueError("cannot identify the whole-market close table uniquely")
-    table, code_at, close_at = matches[0]
+    table, code_at, close_at, money_at = matches[0]
+    amounts = []
     found, rows = set(), {}
     for row in table:
         code = str(row[code_at]).strip()
@@ -49,11 +51,17 @@ def parse(payload, market, day, floor=None):
         if code in found:
             raise ValueError(f"duplicate code {code}")
         found.add(code)
+        if turnover is not None and money_at is not None:
+            value = numerical(row[money_at])
+            if value is not None and value >= 0:
+                amounts.append(value)
         close = numerical(row[close_at])
         if close is not None and close > 0:
             rows[code] = close
     if len(rows) < (FLOOR[market] if floor is None else floor) or len(rows) < .8 * len(found):
         raise ValueError(f"incomplete closes: {len(rows)}/{len(found)}")
+    if turnover is not None and amounts and len(amounts) >= .8 * len(found):
+        turnover.update(value=sum(amounts), count=len(amounts), total=len(found), basis="report")
     return rows
 
 
@@ -79,6 +87,8 @@ def archive_market(root, market, end, budget, fetch=get):
     folder = root / market
     ledger = folder / "status.json"
     status = read(ledger, {})
+    money_file = folder / "turnover.json"
+    money = read(money_file, {})
     existing = set(dates_at(root, market))
     request_count = 0
     good = 0
@@ -90,12 +100,16 @@ def archive_market(root, market, end, budget, fetch=get):
                 break
             request_count += 1
             try:
-                rows = parse(fetch(url_for(market, name)), market, date.fromisoformat(name))
+                amount = {}
+                rows = parse(fetch(url_for(market, name)), market, date.fromisoformat(name), turnover=amount)
                 if rows is None:
                     status[name] = {"state": "closed"}
                 else:
                     path = folder / (name + ".json.gz")
                     replace(path, gzip.compress(encode(rows), compresslevel=6, mtime=0))
+                    if amount:
+                        money[name] = amount
+                        replace(money_file, encode({d: money[d] for d in sorted(money)[-WINDOW:]}))
                     status.pop(name, None)
                     existing.add(name)
                     good += 1

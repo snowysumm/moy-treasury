@@ -35,7 +35,12 @@ def build(quotes, snapshots, analysis, today, updates=None, short=None):
         feeds = snapshots.get(market, {})
         for name, url in FEEDS[market].items():
             data = feeds.get(name, {})
-            source_info[market + ":" + name] = {"url": data.get("source", url), "retrieved": data.get("retrieved"), "rows": len(data.get("rows", {})), "update": (updates or {}).get(market + ":" + name)}
+            dated = data.get("rows", {})
+            periods = sorted({row.get("period") or row.get("date") for row in dated.values()
+                              if row.get("period") or row.get("date")})
+            source_info[market + ":" + name] = {"url": data.get("source", url), "retrieved": data.get("retrieved"),
+                "rows": len(dated), "periods": [periods[0], periods[-1]] if len(periods) > 1 else periods or None,
+                "update": (updates or {}).get(market + ":" + name)}
         venue = short.get("markets", {}).get(market, {})
         if venue:
             source_info[market + ":sessions"] = {"url": venue["source"], "retrieved": venue["last"], "rows": venue["reports"]}
