@@ -67,6 +67,19 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       await book.getByLabel('股票或 ETF 代號').fill(only);
       await book.getByRole('button', {name:'查詢歷史行情'}).click();
       await page.waitForFunction(() => document.querySelector('[data-market-history=equity] [role=status]').textContent.includes('僅有最新行情'));
+      await page.locator('#dashboard [data-go=market]').click();
+      const screener = page.locator('.stock-screener');
+      await screener.getByLabel('代號或名稱').fill('2330');
+      await screener.getByRole('button', {name:'套用篩選'}).click();
+      await screener.getByRole('heading', {name:/2330 台積電/}).waitFor();
+      await screener.getByRole('button', {name:'加入本機觀察'}).click();
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('moy-screener-watch-v1'))), ['TWSE:2330']);
+      await screener.getByLabel('評估框架').selectOption('etf');
+      await screener.getByLabel('代號或名稱').fill('0050');
+      await screener.getByRole('button', {name:'套用篩選'}).click();
+      await screener.getByRole('heading', {name:/0050 /}).first().waitFor();
+      assert.equal(await screener.getByText('因子公式與權重').isVisible(), false);
+      assert.equal(await screener.getByText(/尚未建立同類基金分組/).isVisible(), true);
       await page.getByLabel('閱讀模式').selectOption('professional');
       assert.equal(await book.locator('.moy-commentary').first().isVisible(), false);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -78,6 +91,7 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
       assert.equal(await page.locator('#dashboard button').count(), 9);
       assert.equal(await page.getByLabel('閱讀模式').inputValue(), 'professional');
       assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key), privateFixture);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('moy-screener-watch-v1'))), ['TWSE:2330']);
       assert.deepEqual(errors, []);
       console.log('PASS', width, 'catalog, case normalization, lazy partitions, 0050, mode, private storage, PWA');
       await ctx.close();
