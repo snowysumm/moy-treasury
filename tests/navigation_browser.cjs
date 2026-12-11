@@ -122,7 +122,7 @@ async function offline(browser, base){
   try{
     const page=await ctx.newPage();
     await page.goto(base+'#market');
-    await page.evaluate(()=>navigator.serviceWorker.ready);
+    await page.waitForFunction(()=>navigator.serviceWorker.getRegistration().then(reg=>Boolean(reg?.active)),null,{timeout:15000});
     await page.reload();
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const manifest=await page.evaluate(()=>fetch('./manifest.webmanifest').then(r=>r.json()));
@@ -131,6 +131,7 @@ async function offline(browser, base){
     await ctx.setOffline(true);
     await page.reload();
     await page.locator('#view-market').getByRole('heading',{name:'選股研究室',exact:true}).waitFor();
+    await page.goto('about:blank');
     await page.goto(start.href);
     await page.getByRole('heading',{name:'每日投資研究工作站'}).waitFor();
     await page.locator('#dashboard [data-go=journal]').click();
@@ -145,7 +146,7 @@ async function offline(browser, base){
   // Keep responsive WebKit coverage separate from self-signed TLS and the PWA service-worker test.
   const [before,after,mBefore,mAfter]=await Promise.all([listen(beforeServer),listen(afterServer),
     listen(mobileBefore,false),listen(mobileAfter,false)]);
-  const desktop=await chromium.launch(), mobile=await webkit.launch();
+  const desktop=await chromium.launch({args:['--ignore-certificate-errors']}), mobile=await webkit.launch();
   try{
     const phone={name:'iphone',touch:true,options:devices['iPhone 13']};
     const portrait={name:'ipad-portrait',touch:true,options:devices['iPad Pro 11']};
