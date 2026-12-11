@@ -2,12 +2,13 @@ const {chromium,webkit,devices}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const https=require('node:https');
+const http=require('node:http');
 const path=require('node:path');
 
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.gz':'application/gzip','.webmanifest':'application/manifest+json','.png':'image/png'};
-function server(root) {
+function server(root, tls=true) {
   const prefix=path.resolve(root);
-  return https.createServer({key:fs.readFileSync(process.env.TEST_KEY),cert:fs.readFileSync(process.env.TEST_CERT)},(req,res)=>{
+  const serve=(req,res)=>{
     const url=new URL(req.url,'https://localhost');
     const file=path.resolve(prefix,'.'+(url.pathname==='/'?'/index.html':url.pathname));
     if(!file.startsWith(prefix+path.sep)||!fs.existsSync(file)){
@@ -15,11 +16,13 @@ function server(root) {
     }
     res.writeHead(200,{'content-type':mime[path.extname(file)]??'application/octet-stream'});
     fs.createReadStream(file).pipe(res);
-  });
+  };
+  return tls?https.createServer({key:fs.readFileSync(process.env.TEST_KEY),cert:fs.readFileSync(process.env.TEST_CERT)},serve)
+    :http.createServer(serve);
 }
-async function listen(s){
+async function listen(s,tls=true){
   await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
-  return 'https://127.0.0.1:'+s.address().port+'/';
+  return (tls?'https':'http')+'://127.0.0.1:'+s.address().port+'/';
 }
 const firstScreen=(page,heading)=>heading.evaluate(el=>{
   const {top,bottom}=el.getBoundingClientRect();
@@ -78,8 +81,9 @@ async function verify(browser, layout, before, after){
     await page.goForward();
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>globalThis.navigationOnly),identity);
-    await page.reload({waitUntil:'commit'});
-    await page.waitForFunction(()=>globalThis.navigationOnly===undefined);
+    // Exercise a browser-initiated refresh and verify a new document, independent of driver load signals.
+    await page.evaluate(()=>setTimeout(()=>location.reload(),0));
+    await page.waitForFunction(()=>globalThis.navigationOnly===undefined && !!document.querySelector('#workbench-switch'));
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
     await page.getByRole('button',{name:'返回首頁'}).click();
@@ -127,16 +131,19 @@ async function offline(browser, base){
 (async()=>{
   fs.mkdirSync(snaps,{recursive:true});
   const beforeServer=server('baseline/site'), afterServer=server('site');
-  const [before,after]=await Promise.all([listen(beforeServer),listen(afterServer)]);
+  const mobileBefore=server('baseline/site',false), mobileAfter=server('site',false);
+  // Keep responsive WebKit coverage separate from self-signed TLS and the PWA service-worker test.
+  const [before,after,mBefore,mAfter]=await Promise.all([listen(beforeServer),listen(afterServer),
+    listen(mobileBefore,false),listen(mobileAfter,false)]);
   const desktop=await chromium.launch(), mobile=await webkit.launch();
   try{
     await verify(desktop,{name:'desktop',options:{viewport:{width:1280,height:820}}},before,after);
-    await verify(mobile,{name:'iphone',options:devices['iPhone 13']},before,after);
-    await verify(mobile,{name:'ipad-portrait',options:{...devices['iPad Pro 11'],viewport:{width:834,height:1194}}},before,after);
-    await verify(mobile,{name:'ipad-landscape',options:{...devices['iPad Pro 11 landscape'],viewport:{width:1194,height:834}}},before,after);
+    await verify(mobile,{name:'iphone',options:devices['iPhone 13']},mBefore,mAfter);
+    await verify(mobile,{name:'ipad-portrait',options:{...devices['iPad Pro 11'],viewport:{width:834,height:1194}}},mBefore,mAfter);
+    await verify(mobile,{name:'ipad-landscape',options:{...devices['iPad Pro 11 landscape'],viewport:{width:1194,height:834}}},mBefore,mAfter);
     await offline(desktop,after);
   }finally{
     await Promise.all([desktop.close(),mobile.close()]);
-    beforeServer.close();afterServer.close();
+    beforeServer.close();afterServer.close();mobileBefore.close();mobileAfter.close();
   }
 })().catch(err=>{console.error(err);process.exitCode=1;});
