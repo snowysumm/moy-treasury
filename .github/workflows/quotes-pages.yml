@@ -79,27 +79,6 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm install --no-save --package-lock=false playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
-      - name: Test desktop, mobile, data loading and offline
-        run: |
-          bash scripts/stage_pages.sh site
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=localhost
-          TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" node tests/market_browser.cjs
-
-  navigation-browser:
-    if: github.event_name == 'pull_request'
-    needs: check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -112,12 +91,15 @@ jobs:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - run: npx playwright install --with-deps chromium webkit
-      - name: Verify navigation and capture matching before and after screens
+      - name: Stage production and comparison builds
         run: |
           (cd baseline && bash scripts/stage_pages.sh site)
           bash scripts/stage_pages.sh site
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/nav-key.pem" -out "$RUNNER_TEMP/nav-cert.pem" -days 1 -subj /CN=localhost
-          TEST_KEY="$RUNNER_TEMP/nav-key.pem" TEST_CERT="$RUNNER_TEMP/nav-cert.pem" timeout 150s node tests/navigation_browser.cjs
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=localhost
+      - name: Test desktop, mobile, data loading and offline
+        run: TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" node tests/market_browser.cjs
+      - name: Verify navigation and capture matching before and after screens
+        run: TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" timeout 150s node tests/navigation_browser.cjs
       - name: Attach review screenshots
         if: always()
         uses: actions/upload-artifact@v4
