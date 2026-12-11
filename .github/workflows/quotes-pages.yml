@@ -86,12 +86,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - name: Test desktop, mobile, data loading and offline
         run: |
           bash scripts/stage_pages.sh site
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" -days 1 -subj /CN=localhost
-          TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" node tests/market_browser.cjs
+          TEST_WEBKIT=1 TEST_KEY="$RUNNER_TEMP/key.pem" TEST_CERT="$RUNNER_TEMP/cert.pem" node tests/market_browser.cjs
 
   snapshot:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

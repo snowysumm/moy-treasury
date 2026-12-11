@@ -1,3 +1,4 @@
+const { testNavigation } = require('./navigation_browser.cjs');
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -130,21 +131,22 @@ async function storageSafety(browser, width) {
       await page.goto('https://127.0.0.1:' + server.address().port);
       assert.equal(await page.locator('#dashboard button').count(), 9);
       assert.equal(downloads.length, 0, 'loading the dashboard must not fetch historical per-stock shards');
+      await page.locator('#dashboard [data-go=portfolio]').click();
       for(const [route, heading] of [['portfolio','現有持股'],['forecast','量化預測'],['journal','研究筆記'],['performance','績效檢討']]){
-        await page.locator('#dashboard [data-go='+route+']').click();
+        await page.locator('#workspaceRoute').selectOption(route);
         await page.locator('#view-'+route).getByRole('heading',{name:heading,exact:true}).waitFor();
       }
-      await page.locator('#dashboard [data-go=strategy]').click();
+      await page.locator('#workspaceRoute').selectOption('strategy');
       await page.locator('#demoBT').click();
       await page.locator('#runBT').click();
       assert.ok((await page.locator('#btResult').textContent()).trim().length>0);
-      await page.locator('#dashboard [data-go=performance]').click();
+      await page.locator('#workspaceRoute').selectOption('performance');
       assert.ok((await page.locator('#lastBacktest').textContent()).trim().length>0);
-      await page.locator('#dashboard [data-go=library]').click();
+      await page.locator('#workspaceRoute').selectOption('library');
       await page.getByRole('heading', {name:'藏書閣・資料庫總覽'}).waitFor();
       await page.locator('[data-market-history=library] table').waitFor();
       assert.match(await page.locator('[data-market-history=library]').innerText(), /重點研究 10 檔/);
-      await page.locator('#dashboard [data-go=equity]').click();
+      await page.locator('#workspaceRoute').selectOption('equity');
       const book = page.locator('[data-market-history=equity]');
       await book.getByLabel('股票或 ETF 代號').fill('００５０');
       await book.getByRole('img', {name:'開高低收及成交量圖'}).waitFor();
@@ -166,7 +168,7 @@ async function storageSafety(browser, width) {
       await book.getByLabel('股票或 ETF 代號').fill(only);
       await book.getByRole('button', {name:'查詢歷史行情'}).click();
       await page.waitForFunction(() => document.querySelector('[data-market-history=equity] [role=status]').textContent.includes('僅有最新行情'));
-      await page.locator('#dashboard [data-go=market]').click();
+      await page.locator('#workspaceRoute').selectOption('market');
       const screener = page.locator('.stock-screener');
       await screener.getByLabel('代號或名稱').fill('2330');
       await screener.getByRole('button', {name:'套用篩選'}).click();
@@ -227,9 +229,10 @@ async function storageSafety(browser, width) {
       await lab.getByLabel('匯入實驗室備份').setInputFiles(await backup.path());
       await lab.getByText('實驗室備份已還原。').waitFor();
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),labKey),labState);
-      await page.getByLabel('閱讀模式').selectOption('professional');
+      await page.locator('#workspaceReading').getByRole('combobox', {name:'閱讀模式'}).selectOption('professional');
+      await page.locator('#workspaceRoute').selectOption('equity');
       assert.equal(await book.locator('.moy-commentary').first().isVisible(), false);
-      await page.locator('#dashboard [data-go=overview]').click();
+      await page.locator('#workspaceNav [data-go=overview]').click();
       const work=page.locator('.workstation');
       await work.getByRole('heading',{name:'每日投資研究工作站'}).waitFor();
       await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
@@ -249,7 +252,7 @@ async function storageSafety(browser, width) {
       assert.equal(await work.getByRole('button',{name:'前往個股研究'}).count(),1);
       await work.getByRole('button',{name:'前往個股研究'}).click();
       assert.match(await page.locator('#view-equity .workstation-context').innerText(),/TWSE:0050/);
-      await page.locator('#dashboard [data-go=overview]').click();
+      await page.locator('#workspaceNav [data-go=overview]').click();
       await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
       await work.getByRole('button',{name:'組合健康',exact:true}).click();
       await work.getByRole('heading',{name:'真實持股帳本'}).waitFor();
@@ -283,7 +286,7 @@ async function storageSafety(browser, width) {
       await ctx.setOffline(true);
       await page.reload();
       assert.equal(await page.locator('#dashboard button').count(), 9);
-      assert.equal(await page.getByLabel('閱讀模式').inputValue(), 'professional');
+      assert.equal(await page.locator('#homeBrand').getByLabel('閱讀模式').inputValue(), 'professional');
       assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key), privateFixture);
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('moy-screener-watch-v1'))), ['TWSE:2330']);
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),labKey),labState);
@@ -295,5 +298,12 @@ async function storageSafety(browser, width) {
       await ctx.close();
     }
     for (const width of [1280, 390]) await storageSafety(browser, width);
+    await testNavigation(browser, 'https://127.0.0.1:' + server.address().port + '/');
+    if (process.env.TEST_WEBKIT === '1') {
+      const webkit = await require('playwright').webkit.launch();
+      try {
+        await testNavigation(webkit, 'https://127.0.0.1:' + server.address().port + '/', {mobileOnly:true});
+      } finally { await webkit.close(); }
+    }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

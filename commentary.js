@@ -121,25 +121,33 @@
     return section;
   }
   function mode() {
-    const header = document.querySelector('main > header');
-    const label = element('label', '閱讀模式');
-    label.className = 'moy-reading';
-    const select = element('select');
-    for (const [id, caption] of [['both', '白話＋專業'], ['professional', '僅專業']]) {
-      const option = element('option', caption);
-      option.value = id;
-      select.append(option);
+    const controls = ['#homeBrand', '#workspaceReading'].map((selector, index) => {
+      const label = element('label', index ? '' : '閱讀模式');
+      label.className = 'moy-reading';
+      const select = element('select');
+      if (index) select.setAttribute('aria-label', '閱讀模式');
+      for (const [id, caption] of [['both', '白話＋專業'], ['professional', '僅專業']]) {
+        const option = element('option', caption);
+        option.value = id;
+        select.append(option);
+      }
+      label.append(select);
+      document.querySelector(selector).append(label);
+      return select;
+    });
+    function apply(value) {
+      document.documentElement.dataset.readingMode = value;
+      for (const select of controls) select.value = value;
     }
+    let initial = 'both';
     try {
-      if (localStorage.getItem(modeKey) === 'professional') select.value = 'professional';
+      if (localStorage.getItem(modeKey) === 'professional') initial = 'professional';
     } catch {}
-    document.documentElement.dataset.readingMode = select.value;
-    select.onchange = () => {
-      document.documentElement.dataset.readingMode = select.value;
+    apply(initial);
+    for (const select of controls) select.onchange = () => {
+      apply(select.value);
       try { localStorage.setItem(modeKey, select.value); } catch {}
     };
-    label.append(select);
-    header.append(label);
   }
   function portfolio() {
     const metricsRoot = document.getElementById('metrics');
