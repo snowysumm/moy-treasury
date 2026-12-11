@@ -81,28 +81,35 @@ async function verify(browser, layout, before, after){
     await page.goForward();
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>globalThis.navigationOnly),identity);
-    // Exercise a browser-initiated refresh and verify a new document, independent of driver load signals.
-    await page.evaluate(()=>setTimeout(()=>location.reload(),0));
-    await page.waitForFunction(()=>globalThis.navigationOnly===undefined && !!document.querySelector('#workbench-switch'));
-    await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
-    assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
-    await page.getByRole('button',{name:'返回首頁'}).click();
-    await page.locator('main > header').waitFor();
-    assert.equal(new URL(page.url()).hash,'');
-    assert.equal(await page.locator('#dashboard').isVisible(),true);
-    assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
+    // Chromium tests a native reload; Linux WebKit tests reopening the exact saved URL
+    // in a new document because its same-tab reload after history stepping can stall.
+    const reopened=layout.reopen ? await context.newPage() : page;
+    if(layout.reopen){
+      reopened.on('pageerror',err=>errors.push(err.message));
+      await reopened.goto(page.url());
+    }else{
+      await page.reload();
+    }
+    assert.equal(await reopened.evaluate(()=>globalThis.navigationOnly),undefined);
+    await reopened.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
+    assert.equal(await reopened.getByLabel('閱讀模式').inputValue(),'professional');
+    await reopened.getByRole('button',{name:'返回首頁'}).click();
+    await reopened.locator('main > header').waitFor();
+    assert.equal(new URL(reopened.url()).hash,'');
+    assert.equal(await reopened.locator('#dashboard').isVisible(),true);
+    assert.equal(await reopened.getByLabel('閱讀模式').inputValue(),'professional');
 
     for(const route of ['portfolio','equity','forecast','strategy','library','performance','data']){
-      await page.goto(after+'#'+route);
-      const view=page.locator('#view-'+route);
+      await reopened.evaluate(key=>location.hash=key,route);
+      const view=reopened.locator('#view-'+route);
       await view.waitFor();
       const usable=view.locator('h2:visible').first();
       await usable.waitFor();
-      assert.equal(await firstScreen(page,usable),true,route);
-      assert.equal(await page.locator('#dashboard').isVisible(),false);
+      assert.equal(await firstScreen(reopened,usable),true,route);
+      assert.equal(await reopened.locator('#dashboard').isVisible(),false);
     }
-    await page.goto(after+'#unrecognized');
-    await page.locator('#dashboard').waitFor();
+    await reopened.evaluate(()=>location.hash='unrecognized');
+    await reopened.locator('#dashboard').waitFor();
     assert.deepEqual(errors,[]);
     console.log('NAV PASS',layout.name,'heading y',previousY,'→',nextY);
   }finally{await context.close();}
@@ -138,9 +145,9 @@ async function offline(browser, base){
   const desktop=await chromium.launch(), mobile=await webkit.launch();
   try{
     await verify(desktop,{name:'desktop',options:{viewport:{width:1280,height:820}}},before,after);
-    await verify(mobile,{name:'iphone',options:devices['iPhone 13']},mBefore,mAfter);
-    await verify(mobile,{name:'ipad-portrait',options:{...devices['iPad Pro 11'],viewport:{width:834,height:1194}}},mBefore,mAfter);
-    await verify(mobile,{name:'ipad-landscape',options:{...devices['iPad Pro 11 landscape'],viewport:{width:1194,height:834}}},mBefore,mAfter);
+    await verify(mobile,{name:'iphone',reopen:true,options:devices['iPhone 13']},mBefore,mAfter);
+    await verify(mobile,{name:'ipad-portrait',reopen:true,options:{...devices['iPad Pro 11'],viewport:{width:834,height:1194}}},mBefore,mAfter);
+    await verify(mobile,{name:'ipad-landscape',reopen:true,options:{...devices['iPad Pro 11 landscape'],viewport:{width:1194,height:834}}},mBefore,mAfter);
     await offline(desktop,after);
   }finally{
     await Promise.all([desktop.close(),mobile.close()]);
