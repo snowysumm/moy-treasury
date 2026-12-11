@@ -139,7 +139,12 @@
       try { localStorage.setItem(modeKey, select.value); } catch {}
     };
     label.append(select);
-    header.append(label);
+    const mount=()=>{
+      const inWorkbench=document.documentElement.dataset.workspace!=='overview';
+      (inWorkbench ? document.getElementById('workbench-tools') : header).append(label);
+    };
+    document.addEventListener('treasury:navigate',mount);
+    mount();
   }
   function portfolio() {
     const metricsRoot = document.getElementById('metrics');

@@ -17,6 +17,16 @@ const server = https.createServer({key: fs.readFileSync(process.env.TEST_KEY), c
   fs.createReadStream(file).pipe(res);
 });
 
+async function navigate(page, route) {
+  if (await page.locator('#dashboard').isVisible()) {
+    await page.locator('#dashboard [data-go='+route+']').click();
+  } else if (route==='overview') {
+    await page.getByRole('button',{name:'返回首頁'}).click();
+  } else {
+    await page.getByLabel('快速切換功能').selectOption(route);
+  }
+}
+
 // Complete-backup restore against Chromium's real localStorage quota, with isolated data.
 const stores = ['moy-workstation-v1', 'moy-workstation-backup-at', 'moy-treasury-v1', 'moy-study-v2',
   'moy-treasury-reading-mode', 'moy-screener-watch-v1', 'moy-portfolio-lab-v1'];
@@ -131,20 +141,20 @@ async function storageSafety(browser, width) {
       assert.equal(await page.locator('#dashboard button').count(), 9);
       assert.equal(downloads.length, 0, 'loading the dashboard must not fetch historical per-stock shards');
       for(const [route, heading] of [['portfolio','現有持股'],['forecast','量化預測'],['journal','研究筆記'],['performance','績效檢討']]){
-        await page.locator('#dashboard [data-go='+route+']').click();
+        await navigate(page, route);
         await page.locator('#view-'+route).getByRole('heading',{name:heading,exact:true}).waitFor();
       }
-      await page.locator('#dashboard [data-go=strategy]').click();
+      await navigate(page, 'strategy');
       await page.locator('#demoBT').click();
       await page.locator('#runBT').click();
       assert.ok((await page.locator('#btResult').textContent()).trim().length>0);
-      await page.locator('#dashboard [data-go=performance]').click();
+      await navigate(page, 'performance');
       assert.ok((await page.locator('#lastBacktest').textContent()).trim().length>0);
-      await page.locator('#dashboard [data-go=library]').click();
+      await navigate(page, 'library');
       await page.getByRole('heading', {name:'藏書閣・資料庫總覽'}).waitFor();
       await page.locator('[data-market-history=library] table').waitFor();
       assert.match(await page.locator('[data-market-history=library]').innerText(), /重點研究 10 檔/);
-      await page.locator('#dashboard [data-go=equity]').click();
+      await navigate(page, 'equity');
       const book = page.locator('[data-market-history=equity]');
       await book.getByLabel('股票或 ETF 代號').fill('００５０');
       await book.getByRole('img', {name:'開高低收及成交量圖'}).waitFor();
@@ -166,7 +176,7 @@ async function storageSafety(browser, width) {
       await book.getByLabel('股票或 ETF 代號').fill(only);
       await book.getByRole('button', {name:'查詢歷史行情'}).click();
       await page.waitForFunction(() => document.querySelector('[data-market-history=equity] [role=status]').textContent.includes('僅有最新行情'));
-      await page.locator('#dashboard [data-go=market]').click();
+      await navigate(page, 'market');
       const screener = page.locator('.stock-screener');
       await screener.getByLabel('代號或名稱').fill('2330');
       await screener.getByRole('button', {name:'套用篩選'}).click();
@@ -229,7 +239,7 @@ async function storageSafety(browser, width) {
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),labKey),labState);
       await page.getByLabel('閱讀模式').selectOption('professional');
       assert.equal(await book.locator('.moy-commentary').first().isVisible(), false);
-      await page.locator('#dashboard [data-go=overview]').click();
+      await navigate(page, 'overview');
       const work=page.locator('.workstation');
       await work.getByRole('heading',{name:'每日投資研究工作站'}).waitFor();
       await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
@@ -249,7 +259,7 @@ async function storageSafety(browser, width) {
       assert.equal(await work.getByRole('button',{name:'前往個股研究'}).count(),1);
       await work.getByRole('button',{name:'前往個股研究'}).click();
       assert.match(await page.locator('#view-equity .workstation-context').innerText(),/TWSE:0050/);
-      await page.locator('#dashboard [data-go=overview]').click();
+      await navigate(page, 'overview');
       await work.getByText('公開資料已載入；本機分析已檢查。').waitFor();
       await work.getByRole('button',{name:'組合健康',exact:true}).click();
       await work.getByRole('heading',{name:'真實持股帳本'}).waitFor();

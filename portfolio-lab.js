@@ -133,9 +133,8 @@
     edit(next=>get(next).positions.push({symbol,weight:1}));
   }
   globalThis.PortfolioLab={add(symbol){
-    document.querySelector('#dashboard [data-go=strategy]')?.click();
+    go('strategy');
     add(symbol);
-    root.scrollIntoView({block:'start'});
   }};
   function clearCharts(){charts.forEach(x=>x.disconnect());charts=[];hist.replaceChildren();request++;}
   const bind=(n,apply)=>{n.onchange=()=>{if(edit(next=>apply(get(next))))clearCharts();};};
