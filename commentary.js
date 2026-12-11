@@ -140,8 +140,9 @@
     };
     label.append(select);
     const mount=()=>{
-      const inWorkbench=document.documentElement.dataset.workspace!=='overview';
-      (inWorkbench ? document.getElementById('workbench-tools') : header).append(label);
+      const toolbar=document.getElementById('workbench-nav');
+      const host=toolbar&&!toolbar.hidden?document.getElementById('workbench-tools'):header;
+      (host??header).append(label);
     };
     document.addEventListener('treasury:navigate',mount);
     mount();

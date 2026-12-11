@@ -53,7 +53,7 @@ async function verify(browser, layout, before, after){
     assert.equal(await page.locator('main > header').isVisible(),false);
     assert.equal(await page.locator('#dashboard').isVisible(),false);
     assert.equal(await firstScreen(page,screener),true);
-    assert.equal(await firstScreen(page,market.getByLabel('代號或名稱')),true);
+    assert.equal(await firstScreen(page,market.locator('.stock-screener').getByLabel('代號或名稱',{exact:true})),true);
     const nextY=(await screener.boundingBox()).y;
     assert.ok(nextY+100<previousY);
     assert.equal(new URL(page.url()).hash,'#market');
