@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: treasury-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -117,7 +117,7 @@ jobs:
           (cd baseline && bash scripts/stage_pages.sh site)
           bash scripts/stage_pages.sh site
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/nav-key.pem" -out "$RUNNER_TEMP/nav-cert.pem" -days 1 -subj /CN=localhost
-          TEST_KEY="$RUNNER_TEMP/nav-key.pem" TEST_CERT="$RUNNER_TEMP/nav-cert.pem" node tests/navigation_browser.cjs
+          TEST_KEY="$RUNNER_TEMP/nav-key.pem" TEST_CERT="$RUNNER_TEMP/nav-cert.pem" timeout 150s node tests/navigation_browser.cjs
       - name: Attach review screenshots
         if: always()
         uses: actions/upload-artifact@v4

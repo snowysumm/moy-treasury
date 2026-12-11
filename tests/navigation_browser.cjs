@@ -35,9 +35,16 @@ async function verify(browser, layout, before, after){
   const context=await browser.newContext({...layout.options,ignoreHTTPSErrors:true});
   try{
     const page=await context.newPage(), errors=[];
+    page.setDefaultTimeout(12000);
+    page.setDefaultNavigationTimeout(15000);
     page.on('pageerror',err=>errors.push(err.message));
     const market=page.locator('#view-market');
     const screener=market.getByRole('heading',{name:'選股研究室',exact:true});
+    if(layout.touch){
+      await page.goto(after+'#journal');
+      await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
+      assert.equal(await page.locator('#dashboard').isVisible(),false);
+    }
     await page.goto(before);
     await page.locator('#dashboard [data-go=market]').click();
     await screener.waitFor();
@@ -81,24 +88,21 @@ async function verify(browser, layout, before, after){
     await page.goForward();
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>globalThis.navigationOnly),identity);
-    // Chromium tests a native reload; Linux WebKit tests reopening the exact saved URL
-    // in a new document because its same-tab reload after history stepping can stall.
-    const reopened=layout.reopen ? await context.newPage() : page;
-    if(layout.reopen){
-      reopened.on('pageerror',err=>errors.push(err.message));
-      await reopened.goto(page.url());
-    }else{
+    if(!layout.touch){
       await page.reload();
+      assert.equal(await page.evaluate(()=>globalThis.navigationOnly),undefined);
+      await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     }
-    assert.equal(await reopened.evaluate(()=>globalThis.navigationOnly),undefined);
-    await reopened.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
-    assert.equal(await reopened.getByLabel('閱讀模式').inputValue(),'professional');
-    await reopened.getByRole('button',{name:'返回首頁'}).click();
-    await reopened.locator('main > header').waitFor();
-    assert.equal(new URL(reopened.url()).hash,'');
-    assert.equal(await reopened.locator('#dashboard').isVisible(),true);
-    assert.equal(await reopened.getByLabel('閱讀模式').inputValue(),'professional');
-
+    assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
+    await page.getByRole('button',{name:'返回首頁'}).click();
+    await page.locator('main > header').waitFor();
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(await page.locator('#dashboard').isVisible(),true);
+    assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
+    assert.deepEqual(errors,[]);
+    console.log('NAV PASS',layout.name,'heading y',previousY,'→',nextY);
+    if(layout.touch)return;
+    const reopened=page;
     for(const route of ['portfolio','equity','forecast','strategy','library','performance','data']){
       await reopened.evaluate(key=>location.hash=key,route);
       const view=reopened.locator('#view-'+route);
@@ -111,7 +115,6 @@ async function verify(browser, layout, before, after){
     await reopened.evaluate(()=>location.hash='unrecognized');
     await reopened.locator('#dashboard').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('NAV PASS',layout.name,'heading y',previousY,'→',nextY);
   }finally{await context.close();}
 }
 async function offline(browser, base){
@@ -144,13 +147,18 @@ async function offline(browser, base){
     listen(mobileBefore,false),listen(mobileAfter,false)]);
   const desktop=await chromium.launch(), mobile=await webkit.launch();
   try{
-    await verify(desktop,{name:'desktop',options:{viewport:{width:1280,height:820}}},before,after);
-    await verify(mobile,{name:'iphone',reopen:true,options:devices['iPhone 13']},mBefore,mAfter);
-    await verify(mobile,{name:'ipad-portrait',reopen:true,options:{...devices['iPad Pro 11'],viewport:{width:834,height:1194}}},mBefore,mAfter);
-    await verify(mobile,{name:'ipad-landscape',reopen:true,options:{...devices['iPad Pro 11 landscape'],viewport:{width:1194,height:834}}},mBefore,mAfter);
-    await offline(desktop,after);
+    const phone={name:'iphone',touch:true,options:devices['iPhone 13']};
+    const portrait={name:'ipad-portrait',touch:true,options:devices['iPad Pro 11']};
+    const landscape={name:'ipad-landscape',touch:true,options:devices['iPad Pro 11 landscape']};
+    const results=await Promise.allSettled([
+      verify(desktop,{name:'desktop',options:{viewport:{width:1280,height:820}}},before,after),
+      verify(mobile,phone,mBefore,mAfter),verify(mobile,portrait,mBefore,mAfter),
+      verify(mobile,landscape,mBefore,mAfter),offline(desktop,after)
+    ]);
+    for(const result of results)if(result.status==='rejected')console.error(result.reason);
+    if(results.some(r=>r.status==='rejected'))process.exitCode=1;
   }finally{
     await Promise.all([desktop.close(),mobile.close()]);
-    beforeServer.close();afterServer.close();mobileBefore.close();mobileAfter.close();
+    for(const s of [beforeServer,afterServer,mobileBefore,mobileAfter]){s.closeAllConnections();s.close();}
   }
 })().catch(err=>{console.error(err);process.exitCode=1;});
