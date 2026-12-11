@@ -53,6 +53,7 @@ async function verify(browser, layout, before, after){
     assert.equal(await page.locator('main > header').isVisible(),false);
     assert.equal(await page.locator('#dashboard').isVisible(),false);
     assert.equal(await firstScreen(page,screener),true);
+    assert.equal(await firstScreen(page,market.getByLabel('代號或名稱')),true);
     const nextY=(await screener.boundingBox()).y;
     assert.ok(nextY+100<previousY);
     assert.equal(new URL(page.url()).hash,'#market');
@@ -64,7 +65,11 @@ async function verify(browser, layout, before, after){
     // Going deep never replaces the document. Forward/back events use the same render path.
     await page.getByLabel('閱讀模式').selectOption('professional');
     await market.evaluate(el=>{el.style.minHeight='1400px';window.scrollTo(0,500);});
-    await page.getByLabel('快速切換功能').selectOption('journal');
+    assert.ok(await page.evaluate(()=>window.scrollY>0));
+    await page.getByLabel('快速切換功能').evaluate(select=>{
+      select.value='journal';
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    });
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.scrollY),0);
     await page.goBack();
@@ -73,7 +78,8 @@ async function verify(browser, layout, before, after){
     await page.goForward();
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>globalThis.navigationOnly),identity);
-    await page.reload();
+    await page.reload({waitUntil:'commit'});
+    await page.waitForFunction(()=>globalThis.navigationOnly===undefined);
     await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
     assert.equal(await page.getByLabel('閱讀模式').inputValue(),'professional');
     await page.getByRole('button',{name:'返回首頁'}).click();
