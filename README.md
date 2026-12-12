@@ -3,6 +3,12 @@ Moy's Private Investment &amp; Research Office
 
 [V0.6 研究引擎、資料涵蓋與驗證說明](RESEARCH.md)
 
+## V1.0.1 工作台導覽
+
+首頁保留九宮格及每日投資研究工作站。功能內頁用精簡列返回首頁、快速換頁或切換閱讀模式。功能網址可直接開啟，例如 `#market`、`#equity`、`#strategy`、`#journal` 或 `#data`。瀏覽器返回、前進和重新整理會按網址顯示相應功能。
+
+既有市場瀏覽器回歸與新導覽測試使用 Pages 打包產物。GitHub Actions 的 `navigation-before-after` 產物包含同尺寸的上市選股畫面對照。iPhone、iPad 使用 Playwright WebKit 驗證版面、歷史導覽及在新文件開啟相同功能網址。CI 的 WebKit 同分頁重整未能驗證。實機 Safari 與 iOS 主畫面安裝仍需實機操作確認。PWA 的啟動網址與離線工作台以受 Service Worker 控制的 Chromium 驗證。
+
 ## V0.3 官方收盤價
 
 持股頁的「更新持股收盤價與損益」會下載本站的 `data/tw-quotes.json`，

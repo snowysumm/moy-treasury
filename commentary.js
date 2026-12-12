@@ -139,7 +139,13 @@
       try { localStorage.setItem(modeKey, select.value); } catch {}
     };
     label.append(select);
-    header.append(label);
+    const mount=()=>{
+      const toolbar=document.getElementById('workbench-nav');
+      const host=toolbar&&!toolbar.hidden?document.getElementById('workbench-tools'):header;
+      (host??header).append(label);
+    };
+    document.addEventListener('treasury:navigate',mount);
+    mount();
   }
   function portfolio() {
     const metricsRoot = document.getElementById('metrics');

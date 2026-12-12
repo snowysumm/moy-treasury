@@ -97,8 +97,7 @@
     let note=equity.querySelector('.workstation-context');
     if(!note){note=document.createElement('p');note.className='panel workstation-context';equity.prepend(note);}
     note.textContent='來自工作站的提醒標的 '+symbol+' '+(context.catalog[symbol]?.name??'')+'。可在本頁自行查詢公開研究資料。';
-    document.querySelector('#dashboard [data-go=equity]')?.click();
-    note.scrollIntoView({block:'nearest'});
+    go('equity');
   }
   const mark=(symbol)=>core.metric('price',symbol,context);
   function backupDue(){
@@ -430,7 +429,7 @@
   }
   btn(root,'重新檢查公開資料',refresh);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
-  document.querySelector('#dashboard').addEventListener('click',event=>{if(event.target.closest('[data-go=overview]')){render();refresh();}});
+  document.addEventListener('treasury:navigate',event=>{if(event.detail.route==='overview'){render();refresh();}});
   addEventListener('storage',event=>{
     if(!core.stores.includes(event.key))return;
     if(event.key===core.key){
