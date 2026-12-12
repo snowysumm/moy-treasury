@@ -1,0 +1,83 @@
+name: Verify V1.0.1 live Pages
+on:
+  push:
+    branches: ['verification/v1.0.1-live-pages']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify actual production over HTTPS
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          const live='https://snowysumm.github.io/moy-treasury/';
+          const browser=await chromium.launch();
+          try {
+            for(const size of [{width:1280,height:820},{width:390,height:730}]){
+              const ctx=await browser.newContext({viewport:size,isMobile:size.width<500,hasTouch:size.width<500});
+              try {
+                const page=await ctx.newPage();
+                const res=await page.goto(live,{waitUntil:'domcontentloaded'});
+                assert.equal(res.status(),200);
+                assert.equal(new URL(page.url()).href,live);
+                await page.locator('#brand-header').getByText(/V1\.0\.1/).waitFor();
+                await page.getByRole('heading',{name:'每日投資研究工作站'}).waitFor();
+                assert.equal(await page.locator('#dashboard button').count(),9);
+                await page.locator('#dashboard [data-go=market]').click();
+                const screener=page.locator('#view-market .stock-screener');
+                const title=screener.getByRole('heading',{name:'選股研究室',exact:true});
+                const search=screener.getByLabel('代號或名稱',{exact:true});
+                await title.waitFor(); await search.waitFor();
+                for(const el of [title,search]){
+                  assert.equal(await el.evaluate(node=>{const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight&&scrollY===0;}),true);
+                }
+                assert.equal(await page.locator('#brand-header').isVisible(),false);
+                assert.equal(await page.locator('#dashboard').isVisible(),false);
+                await page.getByLabel('快速切換功能').selectOption('journal');
+                assert.equal(new URL(page.url()).hash,'#journal');
+                await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
+                await page.reload({waitUntil:'domcontentloaded'});
+                assert.equal(new URL(page.url()).hash,'#journal');
+                await page.locator('#view-journal').getByRole('heading',{name:'研究筆記',exact:true}).waitFor();
+                assert.equal(await page.getByLabel('快速切換功能').inputValue(),'journal');
+                await page.getByRole('button',{name:'返回首頁'}).click();
+                await page.locator('#brand-header').waitFor();
+                assert.equal(new URL(page.url()).hash,'');
+                console.log('LIVE NAV PASS',size.width,'V1.0.1, market first viewport/search, quick switch, reload, home');
+                if(size.width===390){
+                  const manifestLink=await page.locator('link[rel=manifest]').getAttribute('href');
+                  const mr=await ctx.request.get(new URL(manifestLink,live));
+                  assert.equal(mr.status(),200);
+                  const manifest=await mr.json();
+                  assert.equal(manifest.display,'standalone');
+                  const entry=new URL(manifest.start_url,live).href;
+                  assert.equal(entry,live);
+                  await page.waitForFunction(()=>navigator.serviceWorker.getRegistration().then(reg=>Boolean(reg?.active)));
+                  await page.reload({waitUntil:'domcontentloaded'});
+                  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/moy-treasury/sw.js'));
+                  assert.equal(await page.evaluate(()=>caches.has('moy-treasury-v101-navigation')),true);
+                  await ctx.setOffline(true);
+                  await page.goto('about:blank');
+                  await page.goto(entry,{waitUntil:'domcontentloaded'});
+                  await page.locator('#brand-header').getByText(/V1\.0\.1/).waitFor();
+                  await page.locator('#dashboard [data-go=market]').click();
+                  await title.waitFor();
+                  await page.reload({waitUntil:'domcontentloaded'});
+                  assert.equal(new URL(page.url()).hash,'#market');
+                  await title.waitFor();
+                  assert.equal(await page.locator('#dashboard').isVisible(),false);
+                  console.log('LIVE PWA PASS standalone manifest, active production worker/versioned cache, offline entry and offline #market reload');
+                }
+              } finally {await ctx.close();}
+            }
+          } finally {await browser.close();}
+          JS
