@@ -55,7 +55,7 @@ jobs:
                 console.log('LIVE NAV PASS',size.width,'V1.0.1, market first viewport/search, quick switch, reload, home');
                 if(size.width===390){
                   const manifestLink=await page.locator('link[rel=manifest]').getAttribute('href');
-                  const mr=await ctx.request.get(new URL(manifestLink,live));
+                  const mr=await ctx.request.get(new URL(manifestLink,live).href);
                   assert.equal(mr.status(),200);
                   const manifest=await mr.json();
                   assert.equal(manifest.display,'standalone');
