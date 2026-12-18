@@ -279,6 +279,7 @@
       const symbols=[...new Set([e.BASE,...Object.keys(book.paper.holdings),...book.paper.orders.filter(o=>o.state==='pending').map(o=>o.symbol)])];
       const [books,raw,calendar]=await Promise.all([rolling(symbols),read('./data/market/actions.json'),read(calendarPath)]);
       if(state.active!==active)return;
+      const calendars=Object.fromEntries(Object.entries(books).map(([market,days])=>[market,Object.keys(days).sort()]));
       const events=raw.events.filter(x=>['split','reverseSplit'].includes(x.kind))
         .map(x=>({symbol:x.market+':'+x.code,day:x.effectiveDate,ratio:x.shareRatio}));
       const guarded={...daily};
